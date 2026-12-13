@@ -1,0 +1,14 @@
+{
+  "project_ref": "edhinngbbchkiipoypah",
+  "observed_migrations": [
+    {
+      "version": "20261128161140",
+      "name": "forge_free_tier"
+    },
+    {
+      "version": "20261129190134",
+      "name": "forge_v2_limits"
+    }
+  ],
+  "note": "Migration metadata from the read-only migration listing. Original migration files were not provided by that endpoint."
+}

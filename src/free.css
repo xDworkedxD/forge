@@ -1,0 +1,16 @@
+/* Forge Free (logic): базовые стили через :where() с нулевой специфичностью, любые правила design их перекрывают */
+:where(.fg){display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;margin:0 0 14px;padding:10px 14px;border-radius:14px;font-size:.9rem;border:1px solid color-mix(in srgb,var(--ac,#8b5cf6) 30%,transparent);background:color-mix(in srgb,var(--ac,#8b5cf6) 9%,transparent)}
+:where(.fg b){font-weight:650}
+:where(.fg-low){border-color:color-mix(in srgb,#ffb347 60%,transparent);background:color-mix(in srgb,#ffb347 10%,transparent)}
+:where(.fg-dlg){width:min(420px,calc(100% - 32px))}
+:where(.fg-tabs){display:flex;gap:6px;margin:0 0 6px}
+:where(.fg-tabs button){flex:1;padding:8px 10px;border-radius:10px;border:1px solid var(--ln,#2a2540);background:transparent;color:inherit;cursor:pointer}
+:where(.fg-tabs button.on){background:var(--ac,#8b5cf6);color:#fff;border-color:transparent}
+:where(.fg-note){margin:8px 0 0;color:var(--mu,#9a93b5);font-size:.82rem}
+:where(.fg-err){margin:8px 0 0;min-height:1.2em;color:var(--er,#ff7b7b);font-size:.88rem}
+:where(.fg-priv){display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;margin-top:12px;font-size:.85rem}
+:where(.fg-chk){display:flex;gap:8px;align-items:center;color:var(--mu,#9a93b5)}
+:where(.fg-chk input){width:auto}
+:where(.fg-toast){position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;pointer-events:none;padding:10px 16px;border-radius:12px;background:var(--s1,#17132a);border:1px solid var(--ln,#2a2540);color:var(--tx,#ece8f5);z-index:60;transition:transform .2s,opacity .2s}
+:where(.fg-toast.on){opacity:1;transform:translate(-50%,0)}
+.fg-dlg [hidden],.fg [hidden]{display:none!important}

@@ -1,0 +1,17 @@
+/* Forge (logic): поля ввода и вывода для запуска кода и песочница; :where() даёт нулевую специфичность */
+:where(.io-l){display:block;margin:10px 0 4px;font-size:.8rem;color:var(--mu,#9a93b5)}
+:where(.io-in,#sb-code,#sb-in){display:block;width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--ln,#2a2540);background:rgba(0,0,0,.25);color:inherit;font:.84rem/1.55 var(--mono,ui-monospace,Menlo,Consolas,monospace);resize:vertical;tab-size:4}
+:where(.io-bar){display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0 0}
+:where(.io-st){font-size:.82rem;color:var(--mu,#9a93b5)}
+:where(.io-st.ok){color:#7ee0a0}
+:where(.io-st.bad){color:var(--er,#ff7b7b)}
+:where(.io-out){border:1px solid var(--ln,#2a2540);border-radius:10px;background:rgba(0,0,0,.3);overflow:hidden}
+:where(.io-out pre){margin:0;padding:10px 12px;min-height:2.4em;white-space:pre-wrap;word-break:break-word;font:.84rem/1.55 var(--mono,ui-monospace,Menlo,Consolas,monospace)}
+:where(.io-out .o-err){color:var(--er,#ff7b7b);border-top:1px solid var(--ln,#2a2540)}
+:where(.io-out .o-err:empty){display:none}
+:where(.cb code[data-ed='1']){outline:1px dashed var(--ac,#8b5cf6);outline-offset:4px;border-radius:4px}
+:where(#sb){margin:16px 0;padding:14px;border:1px solid var(--ln,#2a2540);border-radius:14px;background:color-mix(in srgb,var(--ac,#8b5cf6) 6%,transparent)}
+:where(.sb-h){display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin-bottom:6px}
+:where(.sb-h span){font-size:.82rem;color:var(--mu,#9a93b5)}
+:where(.fg-sbx){margin:0 0 12px}
+#sb [hidden],.cb .run[hidden]{display:none!important}

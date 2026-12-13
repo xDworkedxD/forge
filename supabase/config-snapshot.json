@@ -1,0 +1,21 @@
+{
+  "project_ref": "edhinngbbchkiipoypah",
+  "function": "forge",
+  "function_version": 2,
+  "verify_jwt": false,
+  "values": {
+    "anon_limit": 8000,
+    "global_guest_limit": 105000,
+    "global_limit": 150000,
+    "ip_limit": 30000,
+    "ip_limit_guest": 10000,
+    "max_output": 1500,
+    "model": "openai/gpt-oss-120b",
+    "rpm_ip": 12,
+    "signup_all": 300,
+    "signup_ip": 3,
+    "signup_net": 8,
+    "user_limit": 12000
+  },
+  "note": "Non-secret configuration snapshot only. Vault secrets, database rows, usage records, auth users and service credentials are intentionally excluded."
+}

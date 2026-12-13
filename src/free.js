@@ -1,0 +1,185 @@
+/* Forge Free (logic): бесплатный режим без ключа, дневной лимит токенов, вход и регистрация.
+   Токен доступа живёт только в памяти, refresh-токен в sessionStorage (до закрытия вкладки).
+   Тексты сервера выводятся через textContent. */
+(()=>{
+const API='https://edhinngbbchkiipoypah.supabase.co',FN=API+'/functions/v1/forge',PK='sb_publishable_9JzqNWb3-bAfMowzKilGQg_mvrD1o35';
+const rawFetch=window.fetch.bind(window);
+const ls=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const ss=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const el=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;return e};
+const g=id=>document.getElementById(id);
+const num=n=>Number(n||0).toLocaleString('ru-RU');
+let did=ls('forge-did');
+if(!did){did=window.crypto&&crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16)});ss('forge-did',did)}
+let access=null,exp=0,usage=null,amode='up';
+
+/* ---- вход и регистрация (Supabase Auth) ---- */
+const authMsg=j=>{const m=String(j.error_description||j.msg||j.message||'');return /invalid login/i.test(m)?'Неверная почта или пароль':(m||'Не удалось войти')};
+async function gt(path,body){
+  const r=await rawFetch(API+'/auth/v1/'+path,{method:'POST',headers:{'Content-Type':'application/json',apikey:PK},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(authMsg(j));
+  return j;
+}
+function setSess(j){
+  access=j.access_token;exp=Date.now()+(j.expires_in||3600)*1000;
+  try{sessionStorage.setItem('forge-rt',j.refresh_token)}catch(e){}
+}
+async function login(email,pw){setSess(await gt('token?grant_type=password',{email:email,password:pw}))}
+async function signup(email,pw){
+  const r=await rawFetch(FN+'/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email,password:pw})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error((j.error&&j.error.message)||'Не удалось зарегистрироваться');
+  await login(email,pw);
+}
+function logout(silent){
+  access=null;exp=0;usage=null;
+  try{sessionStorage.removeItem('forge-rt')}catch(e){}
+  if(!silent)toast('Вы вышли из аккаунта');
+  refresh();
+}
+async function token(){
+  if(access&&exp-Date.now()>60000)return access;
+  let r=null;try{r=sessionStorage.getItem('forge-rt')}catch(e){}
+  if(!r){access=null;return null}
+  try{setSess(await gt('token?grant_type=refresh_token',{refresh_token:r}))}catch(e){logout(true);return null}
+  return access;
+}
+
+/* ---- интерфейс ---- */
+let tt;
+function toast(t){let e=g('fg-toast');if(!e){e=el('div','fg-toast');e.id='fg-toast';document.body.appendChild(e)}e.textContent=t;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),3500)}
+
+const pill=el('div','fg');
+pill.id='fg';pill.hidden=true;
+const ptxt=el('span','fg-t'),pbtn=el('button','ghost sm fg-b');
+pbtn.type='button';pill.appendChild(ptxt);pill.appendChild(pbtn);
+const anchor=g('nk'),main=document.querySelector('main')||document.body;
+if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(pill,anchor.nextSibling);else main.insertBefore(pill,main.firstChild);
+
+const dlg=el('dialog','fg-dlg',`<form id='fg-form'><h2 id='fg-h'></h2>
+<div class='fg-tabs'><button type='button' data-m='in'>Вход</button><button type='button' data-m='up'>Регистрация</button></div>
+<label for='fg-e'>Почта</label><input id='fg-e' type='email' autocomplete='email' required>
+<label for='fg-p'>Пароль (от 10 символов)</label><input id='fg-p' type='password' autocomplete='current-password' minlength='10' required>
+<p class='fg-note' id='fg-n'></p><p class='fg-err' id='fg-er' role='alert'></p>
+<div class='acts'><button type='button' class='ghost' id='fg-x'>Закрыть</button><button type='submit' class='primary' id='fg-s'></button></div></form>`);
+dlg.id='fg-auth';document.body.appendChild(dlg);
+const lim=el('dialog','fg-dlg',`<h2 id='fg-lh'></h2><p id='fg-lm'></p>
+<div class='acts'><button type='button' class='ghost' id='fg-lc'>Закрыть</button><button type='button' class='ghost' id='fg-lk'>Подключить свой ключ</button><button type='button' class='primary' id='fg-lr'>Зарегистрироваться</button></div>`);
+lim.id='fg-limit';document.body.appendChild(lim);
+
+function fgMode(m){
+  amode=m;
+  g('fg-h').textContent=m==='up'?'Регистрация':'Вход';
+  g('fg-s').textContent=m==='up'?'Зарегистрироваться':'Войти';
+  g('fg-n').textContent=m==='up'?'Это бесплатно: после регистрации в день доступно больше токенов. Вход действует, пока открыта вкладка.':'';
+  g('fg-p').autocomplete=m==='up'?'new-password':'current-password';
+  dlg.querySelectorAll('.fg-tabs button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  g('fg-er').textContent='';
+}
+function openAuth(m){fgMode(m||'up');if(lim.open)lim.close();if(!dlg.open)dlg.showModal();g('fg-e').focus()}
+function openLimit(e){
+  const guest=(e.tier||(usage&&usage.tier))!=='user';
+  g('fg-lh').textContent=e.reason==='global'?'Бесплатные запросы на сегодня закончились':'Дневной лимит исчерпан';
+  g('fg-lm').textContent=e.message||'Лимит исчерпан.';
+  g('fg-lr').hidden=!(guest&&e.reason==='subject');
+  if(usage){usage.remaining=0;draw()}
+  if(!lim.open)lim.showModal();
+}
+g('fg-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const em=g('fg-e').value.trim(),pw=g('fg-p').value,btn=g('fg-s'),er=g('fg-er');
+  er.textContent='';btn.disabled=true;
+  try{
+    if(amode==='up')await signup(em,pw);else await login(em,pw);
+    g('fg-p').value='';dlg.close();toast('Готово. Лимит токенов в день увеличен.');await refresh();
+  }catch(x){er.textContent=x.message||'Ошибка'}
+  finally{btn.disabled=false}
+});
+dlg.querySelectorAll('.fg-tabs button').forEach(b=>b.addEventListener('click',()=>fgMode(b.dataset.m)));
+g('fg-x').addEventListener('click',()=>dlg.close());
+g('fg-lc').addEventListener('click',()=>lim.close());
+g('fg-lr').addEventListener('click',()=>openAuth('up'));
+g('fg-lk').addEventListener('click',()=>{lim.close();if(typeof openSettings==='function')openSettings()});
+
+function draw(){
+  const on=typeof cfg!=='undefined'&&cfg.provider==='forge';
+  pill.hidden=!on;if(!on)return;
+  ptxt.textContent='';
+  if(!usage){ptxt.textContent='Бесплатный режим: без ключа и регистрации';pbtn.textContent='Войти';pbtn.onclick=()=>openAuth('in');return}
+  const low=usage.remaining<=usage.limit*0.15,b=document.createElement('b');
+  pill.classList.toggle('fg-low',low);
+  if(usage.tier==='user'){
+    b.textContent=usage.email||'Аккаунт';
+    ptxt.appendChild(b);ptxt.appendChild(document.createTextNode(' · осталось '+num(usage.remaining)+' из '+num(usage.limit)+' токенов'));
+    pbtn.textContent='Выйти';pbtn.onclick=()=>logout(false);
+  }else{
+    b.textContent=num(usage.remaining);
+    ptxt.appendChild(document.createTextNode('Бесплатно, без ключа · осталось '));ptxt.appendChild(b);ptxt.appendChild(document.createTextNode(' из '+num(usage.limit)+' токенов'));
+    pbtn.textContent=low?'Получить больше':'Войти';pbtn.onclick=()=>openAuth(low?'up':'in');
+  }
+}
+async function refresh(){
+  if(typeof cfg==='undefined'||cfg.provider!=='forge'){draw();return}
+  try{
+    const h={'X-Device-Id':did},t=await token();if(t)h.Authorization='Bearer '+t;
+    const r=await rawFetch(FN+'/usage',{headers:h});
+    if(r.ok)usage=await r.json();
+  }catch(e){}
+  draw();
+}
+function after(r){
+  const rem=r.headers.get('x-forge-remaining'),lm=r.headers.get('x-forge-limit'),tr=r.headers.get('x-forge-tier');
+  if(usage&&lm!==null){usage.limit=Number(lm);if(rem!==null)usage.remaining=Number(rem);if(tr)usage.tier=tr;draw()}
+  if(r.status===402)r.clone().json().then(j=>openLimit((j&&j.error)||{})).catch(()=>openLimit({}));
+}
+window.fetch=async function(u,i){
+  if(String(u).indexOf(FN+'/chat')===0){
+    const h=Object.assign({},i&&i.headers,{'X-Device-Id':did}),t=await token();
+    if(t)h.Authorization='Bearer '+t;
+    let init=Object.assign({},i,{headers:h});
+    try{
+      const b=JSON.parse(init.body);
+      if(b&&Array.isArray(b.messages)){
+        b.messages=b.messages.filter(m=>m&&m.role!=='system');
+        b.mode=mode;b.lang=g('lang')?g('lang').value:'cpp';b.level=g('lvl')?g('lvl').value:'brief';
+        delete b.model;
+        init.body=JSON.stringify(b);
+      }
+    }catch(e){}
+    const r=await rawFetch(u,init);
+    after(r);return r;
+  }
+  return rawFetch(u,i);
+};
+
+/* ---- режим по умолчанию ---- */
+function useFree(){
+  cfg=Object.assign({},cfg,{provider:'forge',url:FN+'/chat',model:'forge',key:'forge-free'});
+  save();
+  const nk=g('nk');if(nk)nk.hidden=true;
+}
+if(typeof PRESETS!=='undefined')PRESETS.forge={url:FN+'/chat',model:'forge'};
+const sel=g('prov');
+if(sel&&!sel.querySelector('option[value=forge]')){const o=el('option',null,'Forge Free (без ключа, бесплатно)');o.value='forge';sel.insertBefore(o,sel.firstChild)}
+if(!cfg.key||cfg.provider==='forge')useFree();
+const _explain=explain;explain=function(e){return e&&e.status===402&&e.message?e.message:_explain(e)};
+const _acts=acts;acts=function(c){_acts(c);refresh()};
+const _send=send;send=function(t){if(!cfg.key||cfg.provider==='forge')useFree();return _send(t)};
+const form=g('form');
+if(form){
+  form.addEventListener('submit',()=>setTimeout(()=>{if(!cfg.key||cfg.provider==='forge')useFree();refresh()},0));
+  const acts2=form.querySelector('.acts');
+  if(acts2){
+    const row=el('div','fg-priv',`<label class='fg-chk'><input type='checkbox' id='fg-nk'> Не запоминать ключ (до закрытия вкладки)</label><button type='button' class='ghost sm' id='fg-forget'>Забыть ключ и историю</button>`);
+    form.insertBefore(row,acts2);
+    const nk=g('fg-nk');nk.checked=ls('forge-nokeep')==='1';
+    nk.addEventListener('change',()=>{ss('forge-nokeep',nk.checked?'1':'0');save()});
+    g('fg-forget').addEventListener('click',()=>{
+      try{['cpp-solver','forge-h','forge-c','forge-t'].forEach(k=>localStorage.removeItem(k));sessionStorage.removeItem('cpp-solver')}catch(e){}
+      hist=[];drawHist();cfg=Object.assign({},cfg,{key:''});useFree();toast('Ключ и история удалены');refresh();
+    });
+  }
+}
+refresh();
+})();

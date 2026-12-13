@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang='ru'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<meta name='theme-color' content='#06040d'>
+<meta name='description' content='Forge — ИИ-напарник программиста: решает задачи, ищет баги, ускоряет код и запускает его онлайн.'>
+<title>Forge — ИИ-напарник программиста</title>
+<link rel='icon' href='data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Cdefs%3E%3ClinearGradient id=%27g%27 x1=%270%27 y1=%270%27 x2=%271%27 y2=%271%27%3E%3Cstop offset=%270%27 stop-color=%27%238b5cf6%27/%3E%3Cstop offset=%271%27 stop-color=%27%23d946ef%27/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%2764%27 height=%2764%27 rx=%2716%27 fill=%27url(%23g)%27/%3E%3Ctext x=%2732%27 y=%2742%27 font-family=%27monospace%27 font-size=%2726%27 font-weight=%27700%27 fill=%27white%27 text-anchor=%27middle%27%3E%7B%7D%3C/text%3E%3C/svg%3E'>
+<link rel='preconnect' href='https://fonts.googleapis.com'>
+<link rel='preconnect' href='https://fonts.gstatic.com' crossorigin>
+<link href='https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Unbounded:wght@500;600;700&display=swap' rel='stylesheet'>
+<link rel='stylesheet' href='style.css'>
+<link rel='stylesheet' href='eco.css'>
+<link rel='stylesheet' href='polish.css'>
+</head>
+<body>
+<div class='noise'></div>
+<div class='glow'></div>
+<div class='aurora'><i></i><i></i><i></i></div>
+<div class='spot'></div>
+<canvas id='fxc'></canvas><canvas id='em'></canvas><canvas id='fxb'></canvas>
+<header>
+  <div class='lg'><i>{}</i><span>Forge</span></div>
+  <div class='hr'><button class='ghost' id='bh' type='button'>История</button><button class='ghost' id='bs' type='button'>Настройки</button></div>
+</header>
+<main>
+  <div class='pill'><span class='pd'></span><b>Forge</b><span id='tw'></span><span class='caret'></span></div>
+  <h1><span class='w' style='--i:0'>Ваш</span> <span class='w gt' style='--i:1'>ИИ-напарник</span> <span class='w' style='--i:2'>для</span> <span class='w' style='--i:3'>кода</span></h1>
+  <p class='sub'>Решает задачи, ищет баги, ускоряет код, пишет тесты и запускает программы прямо на странице.</p>
+  <div class='nk' id='nk' hidden>Чтобы начать, добавьте бесплатный API-ключ (например, Groq). <button class='ghost sm' id='nkb' type='button'>Настроить</button></div>
+  <div class='modes' id='modes'></div>
+  <div class='box'>
+    <div class='bar' aria-hidden='true'><i></i><i></i><i></i><span id='bt'>Решить задачу</span><em class='live'></em></div>
+    <textarea id='task' aria-label='Ввод' spellcheck='false'></textarea>
+    <div class='tool'><select id='lang' aria-label='Язык'></select><select id='lvl' aria-label='Подробность'><option value='brief'>Кратко</option><option value='full'>Подробно</option><option value='novice'>Для новичка</option></select><button class='ghost sm' id='eb' type='button'></button><span class='tk' id='tk'></span><span class='hint'>Ctrl + Enter</span><button class='primary' id='go' type='button'></button></div>
+  </div>
+  <div id='err' role='alert'></div>
+  <div class='ex' id='ex'></div>
+  <section id='thread'></section>
+  <div id='fu' hidden><div class='chips' id='chips'></div><form id='ff'><input id='fi' placeholder='Задать уточняющий вопрос…' autocomplete='off'><button class='primary sm' id='fs'>Отправить</button></form></div>
+</main>
+<aside id='dr'><div class='dh'><b>История</b><div><button class='ghost sm' id='hc' type='button'>Очистить</button><button class='ghost sm' id='hx' type='button' aria-label='Закрыть'>✕</button></div></div><div id='hl'></div></aside>
+<dialog id='dlg'>
+  <form method='dialog' id='form'>
+    <h2>Настройки нейросети</h2>
+    <label for='prov'>Сервис</label>
+    <select id='prov'>
+      <option value='groq'>Groq (бесплатный тариф)</option>
+      <option value='gemini'>Google Gemini (бесплатный тариф)</option>
+      <option value='openrouter'>OpenRouter (есть бесплатные модели)</option>
+      <option value='openai'>OpenAI</option>
+      <option value='custom'>Другой (OpenAI-совместимый)</option>
+    </select>
+    <label for='url'>Адрес API</label><input id='url' type='url' autocomplete='off'>
+    <label for='model'>Модель</label><input id='model' type='text' autocomplete='off'>
+    <label for='key'>API-ключ</label><input id='key' type='password' autocomplete='off' placeholder='Вставьте ключ'>
+    <small>Ключ хранится только в вашем браузере и уходит напрямую выбранному сервису. Сервис определяется по ключу автоматически. Бесплатные ключи: <a href='https://console.groq.com/keys' target='_blank' rel='noopener'>Groq</a>, <a href='https://aistudio.google.com/apikey' target='_blank' rel='noopener'>Google AI Studio</a>, <a href='https://openrouter.ai/keys' target='_blank' rel='noopener'>OpenRouter</a>.</small>
+    <div class='acts'><button class='ghost' type='button' id='cancel'>Отмена</button><button class='primary' type='submit'>Сохранить</button></div>
+  </form>
+</dialog>
+
+<script src='app.js' defer></script>
+<script src='eco.js' defer></script>
+<script src='patch.js' defer></script>
+<script src='fx.js' defer></script>
+<script src='polish.js' defer></script>
+</body>
+</html>
