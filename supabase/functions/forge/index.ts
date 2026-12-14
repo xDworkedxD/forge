@@ -6,6 +6,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 // после ответа резерв уточняется по фактическому usage (forge_settle). Оборванный запрос резерв не возвращает.
 // Секреты (ключ модели, соль хэша IP) лежат в Supabase Vault и в логи не пишутся. Тексты запросов не логируются.
 const sb: any = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+const publicKey = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_PUBLISHABLE_KEY') || 'sb_publishable_9JzqNWb3-bAfMowzKilGQg_mvrD1o35';
+const authClient: any = createClient(Deno.env.get('SUPABASE_URL')!, publicKey, { auth: { persistSession: false, autoRefreshToken: false } });
 const ORIGINS = ['https://forge-helper-gamma.vercel.app', 'https://forge-helper-x-d15.vercel.app'];
 const dec = new TextDecoder();
 const has = (o: object, k: unknown) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
@@ -83,7 +85,6 @@ async function sha(s: string) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
   return Array.from(new Uint8Array(b)).slice(0, 8).map((x) => x.toString(16).padStart(2, '0')).join('');
 }
-// IP берём из заголовка платформы (Cloudflare перед Supabase), а не из подставляемого клиентом списка.
 function rawIp(req: Request) {
   const ip = (req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0] || 'unknown').trim().toLowerCase();
   return ip.startsWith('::ffff:') ? ip.slice(7) : ip;
@@ -107,7 +108,6 @@ async function who(req: Request) {
     const { data, error } = await sb.auth.getUser(tok);
     if (!error && data && data.user) return { tier: 'user', subject: 'u:' + data.user.id, ip, email: data.user.email || '' };
   }
-  // id устройства даёт только мягкий лимит: его можно подставить, настоящие лимиты стоят на хэше IP и на общем.
   const did = (req.headers.get('x-device-id') || '').trim();
   const ok = /^[0-9a-f-]{36}$/i.test(did);
   return { tier: 'guest', subject: ok ? 'a:' + did.toLowerCase() : 'a:ip-' + ip, ip, email: '' };
@@ -144,7 +144,6 @@ async function handleChat(req: Request) {
   if (!originOk(req)) return fail(req, 403, 'Недопустимый источник запроса');
   let body: any;
   try { body = await req.json(); } catch { return fail(req, 400, 'Некорректный запрос'); }
-  // Белый список: только user и assistant со строковым content. Роль system, model, tools и прочее от клиента игнорируются.
   const raw = Array.isArray(body && body.messages) ? body.messages : [];
   const clean: { role: string; content: string }[] = [];
   let chars = 0;
@@ -245,13 +244,19 @@ async function handleSignup(req: Request) {
   if (!/^[^@ ]+@[^@ ]+[.][^@ ]+$/.test(email) || email.length > 120) return fail(req, 400, 'Проверьте адрес почты');
   if (DISPOSABLE.includes(email.split('@')[1])) return fail(req, 400, 'Этот почтовый сервис не принимается. Используйте постоянный адрес.');
   if (password.length < 10 || password.length > 72) return fail(req, 400, 'Пароль должен быть от 10 до 72 символов');
-  const { error } = await sb.auth.admin.createUser({ email, password, email_confirm: true });
+  const redirect = ORIGINS[0] + '/';
+  const { data, error } = await authClient.auth.signUp({
+    email,
+    password,
+    options: { emailRedirectTo: redirect },
+  });
   if (error) {
     console.error('signup failed');
-    // Одинаковый ответ для занятой почты и прочих ошибок: адреса нельзя перебирать.
-    return fail(req, 400, 'Не удалось зарегистрироваться. Если аккаунт уже есть, откройте вкладку Вход.');
+    return fail(req, 400, 'Не удалось зарегистрироваться. Проверьте адрес и повторите попытку.');
   }
-  return json(req, 200, { ok: true });
+  // Никакого admin.createUser и email_confirm=true: Auth сам отправляет письмо
+  // и не выдаёт сессию до подтверждения, если Confirm Email включён в проекте.
+  return json(req, 200, { ok: true, confirmation_required: !data.session });
 }
 
 Deno.serve(async (req: Request) => {
