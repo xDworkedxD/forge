@@ -43,7 +43,11 @@ function loadTurnstile(){
       const s=document.createElement('script');
       s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
       s.async=true;s.defer=true;
-      s.onload=()=>window.turnstile?resolve(window.turnstile):reject(new Error('Turnstile недоступен'));
+      s.onload=()=>{
+        const api=window.turnstile;
+        if(api&&typeof api.render==='function')resolve(api);
+        else reject(new Error('Скрипт Cloudflare загрузился, но API window.turnstile.render не найден'));
+      };
       s.onerror=()=>reject(new Error('Не удалось загрузить Turnstile'));
       document.head.appendChild(s);
     }).catch(e=>{captchaScriptPromise=null;throw e});
@@ -65,14 +69,41 @@ async function mountCaptcha(){
         theme:'dark',
         callback:t=>{captchaToken=t;g('fg-er').textContent='';validateAuth()},
         'expired-callback':()=>{captchaToken='';validateAuth()},
-        'error-callback':()=>{captchaToken='';g('fg-er').textContent='Не удалось выполнить проверку Cloudflare. Обновите проверку.';validateAuth()}
+        'error-callback':code=>{
+          captchaToken='';
+          const c=String(code||'unknown');
+          const descriptions={
+            '110100':'неверный Sitekey',
+            '110110':'Sitekey не найден или отключён',
+            '110200':'домен Forge не разрешён для этого виджета',
+            '110600':'время проверки истекло',
+            '110620':'истекло время ожидания взаимодействия',
+            '200100':'проблема времени устройства или кэша',
+            '200500':'не загрузился iframe Cloudflare; возможна блокировка challenges.cloudflare.com',
+            '400020':'Cloudflare отклонил параметры виджета или Sitekey',
+            '400021':'регион Sitekey не совпадает с доменом скрипта',
+            '400070':'виджет Turnstile отключён'
+          };
+          const reason=descriptions[c]||'Cloudflare не смог завершить проверку';
+          console.error('[Forge Turnstile] error code:',c,'reason:',reason);
+          g('fg-er').textContent='Ошибка Cloudflare '+c+': '+reason+'.';
+          validateAuth();
+          return true;
+        },
+        'unsupported-callback':()=>{
+          captchaToken='';
+          g('fg-er').textContent='Этот браузер не поддерживает необходимые функции Cloudflare Turnstile.';
+          validateAuth();
+        }
       });
     }else{
       ts.reset(captchaWidget);
     }
   }catch(e){
     captchaToken='';
-    g('fg-er').textContent='Защита от ботов не загрузилась. Проверьте подключение и обновите страницу.';
+    const reason=e&&e.message?String(e.message):String(e||'unknown');
+    console.error('[Forge Turnstile] initialization failed:',e);
+    g('fg-er').textContent='Не удалось запустить Cloudflare Turnstile: '+reason+'.';
     validateAuth();
   }
 }
