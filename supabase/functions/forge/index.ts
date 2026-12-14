@@ -8,7 +8,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const sb: any = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
 const publicKey = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_PUBLISHABLE_KEY') || 'sb_publishable_9JzqNWb3-bAfMowzKilGQg_mvrD1o35';
 const authClient: any = createClient(Deno.env.get('SUPABASE_URL')!, publicKey, { auth: { persistSession: false, autoRefreshToken: false } });
-const ORIGINS = ['https://forge-helper-gamma.vercel.app', 'https://forge-helper-x-d15.vercel.app'];
+const ORIGINS = ['https://forge-helper-gamma.vercel.app', 'https://forge-helper-x-d15.vercel.app', 'https://xdworkedxd.github.io'];
 const dec = new TextDecoder();
 const has = (o: object, k: unknown) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
 
