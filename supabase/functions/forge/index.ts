@@ -5,7 +5,10 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 // Учёт атомарный (SQL-функция forge_reserve блокирует строки): резерв списывается ДО вызова модели,
 // после ответа резерв уточняется по фактическому usage (forge_settle). Оборванный запрос резерв не возвращает.
 // Секреты (ключ модели, соль хэша IP) лежат в Supabase Vault и в логи не пишутся. Тексты запросов не логируются.
-const sb: any = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
+const PUBLIC_KEY = Deno.env.get('SUPABASE_PUBLISHABLE_KEY') || Deno.env.get('SUPABASE_ANON_KEY') || 'sb_publishable_9JzqNWb3-bAfMowzKilGQg_mvrD1o35';
+const sb: any = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+const authClient = createClient(SUPABASE_URL, PUBLIC_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const ORIGINS = ['https://forge-helper-gamma.vercel.app', 'https://forge-helper-x-d15.vercel.app'];
 const dec = new TextDecoder();
 const has = (o: object, k: unknown) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
@@ -226,9 +229,39 @@ async function handleChat(req: Request) {
   });
 }
 
+// Проверка пароля по Pwned Passwords через k-анонимность: наружу отправляются только первые 5 символов SHA-1.
+async function isPwnedPassword(password: string): Promise<boolean> {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(password)));
+  const hash = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  const prefix = hash.slice(0, 5);
+  const suffix = hash.slice(5);
+  const response = await fetch('https://api.pwnedpasswords.com/range/' + prefix, {
+    headers: { 'Add-Padding': 'true', 'User-Agent': 'Forge-password-check/1.0' },
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error('password check unavailable');
+  const matches = await response.text();
+  return matches.split(/\\r?\\n/).some((line) => {
+    const [candidate, count] = line.trim().split(':');
+    return candidate?.toUpperCase() === suffix && Number(count) > 0;
+  });
+}
+
 async function handleSignup(req: Request) {
   if (req.method !== 'POST') return fail(req, 405, 'method');
   if (!originOk(req)) return fail(req, 403, 'Недопустимый источник запроса');
+  let b: any;
+  try { b = await req.json(); } catch { return fail(req, 400, 'Некорректный запрос'); }
+
+  // Honeypot: обычные пользователи его не видят и не заполняют.
+  if (String((b && b.website) || '').trim()) return json(req, 200, { ok: true, confirmation_required: true });
+
+  const email = String((b && b.email) || '').trim().toLowerCase();
+  const password = String((b && b.password) || '');
+  if (!/^[^@ ]+@[^@ ]+[.][^@ ]+$/.test(email) || email.length > 120) return fail(req, 400, 'Проверьте адрес почты');
+  if (DISPOSABLE.includes(email.split('@')[1])) return fail(req, 400, 'Этот почтовый сервис не принимается. Используйте постоянный адрес.');
+  if (password.length < 10 || password.length > 72) return fail(req, 400, 'Пароль должен быть от 10 до 72 символов');
+
   const c = await config();
   const ip = rawIp(req);
   const salt = await getSalt();
@@ -238,20 +271,30 @@ async function handleSignup(req: Request) {
   const r2 = await sb.rpc('forge_hit', { p_subject: 'signup:net:' + k2, p_max: num(c.signup_net, 8) });
   const r3 = await sb.rpc('forge_hit', { p_subject: 'signup:all', p_max: num(c.signup_all, 300) });
   if (!r1.data || !r2.data || !r3.data) return fail(req, 429, 'Слишком много регистраций. Попробуйте позже.');
-  let b: any;
-  try { b = await req.json(); } catch { return fail(req, 400, 'Некорректный запрос'); }
-  const email = String((b && b.email) || '').trim().toLowerCase();
-  const password = String((b && b.password) || '');
-  if (!/^[^@ ]+@[^@ ]+[.][^@ ]+$/.test(email) || email.length > 120) return fail(req, 400, 'Проверьте адрес почты');
-  if (DISPOSABLE.includes(email.split('@')[1])) return fail(req, 400, 'Этот почтовый сервис не принимается. Используйте постоянный адрес.');
-  if (password.length < 10 || password.length > 72) return fail(req, 400, 'Пароль должен быть от 10 до 72 символов');
-  const { error } = await sb.auth.admin.createUser({ email, password, email_confirm: true });
-  if (error) {
-    console.error('signup failed');
-    // Одинаковый ответ для занятой почты и прочих ошибок: адреса нельзя перебирать.
-    return fail(req, 400, 'Не удалось зарегистрироваться. Если аккаунт уже есть, откройте вкладку Вход.');
+
+  try {
+    if (await isPwnedPassword(password)) return fail(req, 400, 'Этот пароль уже встречался в известных утечках. Выберите другой.');
+  } catch {
+    return fail(req, 503, 'Не удалось проверить безопасность пароля. Попробуйте позже.');
   }
-  return json(req, 200, { ok: true });
+
+  // Supabase Auth sends the confirmation email when Confirm Email is enabled.
+  // Never create a confirmed user through the Admin API.
+  const { data, error } = await authClient.auth.signUp({ email, password });
+  if (error || !data?.user) {
+    console.error('signup failed');
+    // The response is intentionally generic to avoid email enumeration.
+    return fail(req, 400, 'Не удалось зарегистрироваться. Проверьте адрес и попробуйте снова или войдите в существующий аккаунт.');
+  }
+
+  // Fail closed: if Confirm Email is disabled, do not leave an instantly verified account.
+  if (data.session) {
+    const { error: deleteError } = await sb.auth.admin.deleteUser(data.user.id);
+    if (deleteError) console.error('signup cleanup failed');
+    return fail(req, 503, 'На сервере не включено подтверждение электронной почты. Регистрация временно недоступна.');
+  }
+
+  return json(req, 200, { ok: true, confirmation_required: true });
 }
 
 Deno.serve(async (req: Request) => {
