@@ -30,7 +30,7 @@ async function signup(email,pw){
   const r=await rawFetch(FN+'/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email,password:pw})});
   const j=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error((j.error&&j.error.message)||'Не удалось зарегистрироваться');
-  await login(email,pw);
+  return j;
 }
 function logout(silent){
   access=null;exp=0;usage=null;
@@ -91,8 +91,15 @@ g('fg-form').addEventListener('submit',async e=>{
   const em=g('fg-e').value.trim(),pw=g('fg-p').value,btn=g('fg-s'),er=g('fg-er');
   er.textContent='';btn.disabled=true;
   try{
-    if(amode==='up')await signup(em,pw);else await login(em,pw);
-    g('fg-p').value='';dlg.close();toast('Готово. Лимит токенов в день увеличен.');await refresh();
+    if(amode==='up'){
+      await signup(em,pw);
+      g('fg-p').value='';
+      dlg.close();
+      toast('Проверьте почту: перейдите по ссылке подтверждения, затем войдите в аккаунт.');
+      return;
+    }
+    await login(em,pw);
+    g('fg-p').value='';dlg.close();toast('Вы вошли.');await refresh();
   }catch(x){er.textContent=x.message||'Ошибка'}
   finally{btn.disabled=false}
 });
