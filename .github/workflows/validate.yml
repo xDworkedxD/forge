@@ -47,3 +47,7 @@ jobs:
           grep -Fq "https://xdworkedxd.github.io" supabase/functions/forge/index.ts
           grep -Fq "uses: actions/configure-pages@v6" .github/workflows/pages.yml
           grep -Fq "path: src" .github/workflows/pages.yml
+          grep -Fq "gt('verify',{type:'signup',email:email,token:code})" src/free.js
+          grep -Fq "gt('resend',{type:'signup',email:email})" src/free.js
+          grep -Fq "inputmode='numeric' autocomplete='one-time-code'" src/free.js
+          grep -Fq "Почта подтверждена. Вы вошли в Forge." src/free.js
