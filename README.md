@@ -5,7 +5,7 @@
 [![Validation](https://github.com/xDworkedxD/forge/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/xDworkedxD/forge/actions/workflows/validate.yml)
 [![GitHub Pages](https://github.com/xDworkedxD/forge/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/xDworkedxD/forge/actions/workflows/pages.yml)
 
-**[Open Forge](https://forge-helper-gamma.vercel.app/)** · [GitHub Pages mirror](https://xdworkedxd.github.io/forge/) · [Architecture and technical notes](docs/ARCHITECTURE.md)
+**[Open Forge](https://forge-helper-gamma.vercel.app/)** · [Architecture and technical notes](docs/ARCHITECTURE.md)
 
 Forge helps with programming tasks in a Russian-language interface. It can explain, review, debug and improve code, generate tests and hints, translate between languages, and add documentation. You can also edit and run code on the site.
 
@@ -35,7 +35,7 @@ To use a personal AI provider, open **Settings**, choose a provider, and enter i
 
 | Part | Service | Responsibility |
 | --- | --- | --- |
-| Static website | Vercel / GitHub Pages | Serves the HTML, CSS and JavaScript frontend |
+| Static website | Vercel production / optional GitHub Pages | Serves the HTML, CSS and JavaScript frontend |
 | Forge Free | Supabase Edge Function + Groq | Handles free-tier requests, quotas and model calls |
 | Accounts and usage | Supabase Auth + PostgreSQL | Registration, sessions and usage counters |
 | Code execution | Wandbox | Compiles and runs submitted programs |
@@ -76,7 +76,7 @@ docs/ARCHITECTURE.md         Detailed architecture and operational notes
 ## Deployment
 
 - **Vercel:** the `main` branch is connected to the `forge-helper` Vercel project. Pushes to `main` trigger production deployments at [forge-helper-gamma.vercel.app](https://forge-helper-gamma.vercel.app/).
-- **GitHub Pages:** `.github/workflows/pages.yml` publishes `src/` and deploys the static site to [xdworkedxd.github.io/forge](https://xdworkedxd.github.io/forge/).
+- **GitHub Pages (not yet enabled):** `.github/workflows/pages.yml` is prepared to publish `src/`, but the repository's Pages site is not currently enabled. To activate it, open **Settings → Pages**, set **Build and deployment → Source** to **GitHub Actions**, then run the workflow from the Actions tab. The expected address is `https://xdworkedxd.github.io/forge/`.
 - **Validation:** `.github/workflows/validate.yml` checks frontend JavaScript syntax and key authentication, CAPTCHA, OTP and deployment safeguards.
 
 ## Security and data
