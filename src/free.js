@@ -3,6 +3,7 @@
    Тексты сервера выводятся через textContent. */
 (()=>{
 const API='https://edhinngbbchkiipoypah.supabase.co',FN=API+'/functions/v1/forge',PK='sb_publishable_9JzqNWb3-bAfMowzKilGQg_mvrD1o35';
+const TURNSTILE_SITEKEY='0x4AAAAAAGvhomAoXGmY_HA2';
 const rawFetch=window.fetch.bind(window);
 const ls=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const ss=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
@@ -12,6 +13,7 @@ const num=n=>Number(n||0).toLocaleString('ru-RU');
 let did=ls('forge-did');
 if(!did){did=window.crypto&&crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16)});ss('forge-did',did)}
 let access=null,exp=0,usage=null,amode='up',pendingEmail='';
+let captchaToken='',captchaWidget=null,captchaScriptPromise=null;
 
 /* ---- вход и регистрация (Supabase Auth) ---- */
 const authMsg=j=>{const m=String(j.error_description||j.msg||j.message||'');if(/token.*(expired|invalid)|otp.*(expired|invalid)|invalid.*token/i.test(m))return 'Код неверный или срок его действия истёк. Запросите новый код.';if(/too many requests|rate limit/i.test(m))return 'Слишком много попыток. Немного подождите и повторите.';return /invalid login/i.test(m)?'Неверная почта или пароль':(m||'Не удалось выполнить действие')};
@@ -25,15 +27,56 @@ function setSess(j){
   access=j.access_token;exp=Date.now()+(j.expires_in||3600)*1000;
   try{sessionStorage.setItem('forge-rt',j.refresh_token)}catch(e){}
 }
-async function login(email,pw){setSess(await gt('token?grant_type=password',{email:email,password:pw}))}
-async function signup(email,pw){
-  const r=await rawFetch(FN+'/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email,password:pw})});
+async function login(email,pw,proof){setSess(await gt('token?grant_type=password',{email:email,password:pw,gotrue_meta_security:{captcha_token:proof}}))}
+async function signup(email,pw,proof){
+  const r=await rawFetch(FN+'/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email,password:pw,captchaToken:proof})});
   const j=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error((j.error&&j.error.message)||'Не удалось зарегистрироваться');
   return j;
 }
 async function verifySignup(email,code){return gt('verify',{type:'email',email:email,token:code})}
 async function resendSignup(email){return gt('resend',{type:'signup',email:email})}
+function loadTurnstile(){
+  if(window.turnstile)return Promise.resolve(window.turnstile);
+  if(!captchaScriptPromise){
+    captchaScriptPromise=new Promise((resolve,reject)=>{
+      const s=document.createElement('script');
+      s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      s.async=true;s.defer=true;
+      s.onload=()=>window.turnstile?resolve(window.turnstile):reject(new Error('Turnstile недоступен'));
+      s.onerror=()=>reject(new Error('Не удалось загрузить Turnstile'));
+      document.head.appendChild(s);
+    }).catch(e=>{captchaScriptPromise=null;throw e});
+  }
+  return captchaScriptPromise;
+}
+function resetCaptcha(){
+  captchaToken='';
+  if(window.turnstile&&captchaWidget!==null){try{window.turnstile.reset(captchaWidget)}catch(e){}}
+}
+async function mountCaptcha(){
+  if(amode==='verify'||!g('fg-captcha'))return;
+  try{
+    const ts=await loadTurnstile();
+    if(!dlg.open||amode==='verify')return;
+    if(captchaWidget===null){
+      captchaWidget=ts.render(g('fg-captcha'),{
+        sitekey:TURNSTILE_SITEKEY,
+        theme:'dark',
+        callback:t=>{captchaToken=t;g('fg-er').textContent='';validateAuth()},
+        'expired-callback':()=>{captchaToken='';validateAuth()},
+        'error-callback':()=>{captchaToken='';g('fg-er').textContent='Не удалось выполнить проверку Cloudflare. Обновите проверку.';validateAuth()}
+      });
+    }else{
+      ts.reset(captchaWidget);
+    }
+  }catch(e){
+    captchaToken='';
+    g('fg-er').textContent='Защита от ботов не загрузилась. Проверьте подключение и обновите страницу.';
+    validateAuth();
+  }
+}
+
 function logout(silent){
   access=null;exp=0;usage=null;
   try{sessionStorage.removeItem('forge-rt')}catch(e){}
@@ -64,6 +107,7 @@ const dlg=el('dialog','fg-dlg',`<form id='fg-form'><h2 id='fg-h'></h2>
 <label id='fg-el' for='fg-e'>Почта</label><input id='fg-e' type='email' autocomplete='email' required>
 <label id='fg-pl' for='fg-p'>Пароль (от 10 символов)</label><input id='fg-p' type='password' autocomplete='current-password' minlength='10' required>
 <div id='fg-otp-box' hidden><label for='fg-otp'>Код подтверждения</label><input id='fg-otp' type='text' inputmode='numeric' autocomplete='one-time-code' maxlength='6' minlength='6' pattern='[0-9]{6}' placeholder='000000' disabled required><div class='acts'><button type='button' class='ghost' id='fg-back'>Назад</button><button type='button' class='ghost' id='fg-resend'>Отправить код повторно</button></div></div>
+<div class='fg-captcha-wrap' id='fg-captcha-wrap'><div id='fg-captcha'></div></div>
 <p class='fg-note' id='fg-n'></p><p class='fg-err' id='fg-er' role='alert'></p>
 <div class='acts'><button type='button' class='ghost' id='fg-x'>Закрыть</button><button type='submit' class='primary' id='fg-s'></button></div></form>`);
 dlg.id='fg-auth';document.body.appendChild(dlg);
@@ -76,11 +120,14 @@ function validateAuth(){
   if(!email||!password||!code||!btn)return;
   btn.disabled=amode==='verify'
     ? !/^[0-9]{6}$/.test(code.value.trim())
-    : !(email.checkValidity()&&password.checkValidity());
+    : !(email.checkValidity()&&password.checkValidity()&&!!captchaToken);
 }
 function fgMode(m){
+  const changed=amode!==m;
   amode=m;
   const verify=m==='verify';
+  g('fg-captcha-wrap').hidden=verify;
+  if(changed||verify)resetCaptcha();
   g('fg-h').textContent=verify?'Подтверждение почты':(m==='up'?'Регистрация':'Вход');
   g('fg-s').textContent=verify?'Подтвердить':(m==='up'?'Зарегистрироваться':'Войти');
   g('fg-n').textContent=verify
@@ -99,7 +146,7 @@ function fgMode(m){
   g('fg-er').textContent='';
   validateAuth();
 }
-function openAuth(m){fgMode(m||'up');if(lim.open)lim.close();if(!dlg.open)dlg.showModal();g(amode==='verify'?'fg-otp':'fg-e').focus()}
+function openAuth(m){fgMode(m||'up');if(lim.open)lim.close();if(!dlg.open)dlg.showModal();g(amode==='verify'?'fg-otp':'fg-e').focus();if(amode!=='verify')mountCaptcha()}
 function openLimit(e){
   const guest=(e.tier||(usage&&usage.tier))!=='user';
   g('fg-lh').textContent=e.reason==='global'?'Бесплатные запросы на сегодня закончились':'Дневной лимит исчерпан';
@@ -111,7 +158,9 @@ function openLimit(e){
 g('fg-form').addEventListener('submit',async e=>{
   e.preventDefault();
   const em=g('fg-e').value.trim(),pw=g('fg-p').value,btn=g('fg-s'),er=g('fg-er');
+  const proof=captchaToken,needsCaptcha=amode!=='verify';
   er.textContent='';btn.disabled=true;
+  if(needsCaptcha&&!proof){er.textContent='Пройдите проверку Cloudflare.';validateAuth();return;}
   try{
     if(amode==='verify'){
       const result=await verifySignup(em,g('fg-otp').value.trim());
@@ -125,9 +174,10 @@ g('fg-form').addEventListener('submit',async e=>{
       return;
     }
     if(amode==='up'){
-      const result=await signup(em,pw);
+      const result=await signup(em,pw,proof);
       if(result&&result.confirmation_required===false){
-        await login(em,pw);
+        if(!result.session||!result.session.access_token||!result.session.refresh_token)throw new Error('Аккаунт создан, но сессию получить не удалось. Войдите в аккаунт.');
+        setSess(result.session);
         g('fg-p').value='';
         dlg.close();
         toast('Аккаунт создан. Вы вошли.');
@@ -141,10 +191,10 @@ g('fg-form').addEventListener('submit',async e=>{
       }
       return;
     }
-    await login(em,pw);
+    await login(em,pw,proof);
     g('fg-p').value='';dlg.close();toast('Вы вошли.');await refresh();
   }catch(x){er.textContent=x.message||'Ошибка'}
-  finally{validateAuth()}
+  finally{if(needsCaptcha)resetCaptcha();validateAuth()}
 });
 ['fg-e','fg-p'].forEach(id=>g(id).addEventListener('input',validateAuth));
 g('fg-otp').addEventListener('input',()=>{
@@ -156,6 +206,7 @@ g('fg-back').addEventListener('click',()=>{
   g('fg-otp').value='';
   g('fg-e').readOnly=false;
   fgMode('up');
+  mountCaptcha();
 });
 g('fg-resend').addEventListener('click',async()=>{
   const b=g('fg-resend'),er=g('fg-er');
@@ -166,7 +217,7 @@ g('fg-resend').addEventListener('click',async()=>{
   }catch(x){er.textContent=x.message||'Не удалось отправить код'}
   finally{b.disabled=false}
 });
-dlg.querySelectorAll('.fg-tabs button').forEach(b=>b.addEventListener('click',()=>fgMode(b.dataset.m)));
+dlg.querySelectorAll('.fg-tabs button').forEach(b=>b.addEventListener('click',()=>{fgMode(b.dataset.m);mountCaptcha()}));
 g('fg-x').addEventListener('click',()=>dlg.close());
 g('fg-lc').addEventListener('click',()=>lim.close());
 g('fg-lr').addEventListener('click',()=>openAuth('up'));

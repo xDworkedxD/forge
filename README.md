@@ -16,7 +16,7 @@ Forge is a static web coding assistant with a Supabase-backed free tier.
 - Intended GitHub Pages address: https://xdworkedxd.github.io/forge/
 - Supabase project ref: `edhinngbbchkiipoypah`
 
-The existing Vercel project is manually deployed and is **not linked to this GitHub repository**. A push to GitHub therefore does not automatically publish to Vercel. Vercel production is updated separately after checking a deployment.
+The existing Vercel project `forge-helper` is connected to this repository through Vercel Git integration. Production deploys are triggered by pushes to the `main` branch. The production URL remains https://forge-helper-gamma.vercel.app/.
 
 GitHub Pages is configured by `.github/workflows/pages.yml`, which publishes the contents of `src/` so that relative asset paths continue to work under `/forge/`. To activate it for the first time, open the repository's **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**. The workflow can then be run from the Actions tab or by a later push to `main`.
 

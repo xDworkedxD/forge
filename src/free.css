@@ -14,3 +14,5 @@
 :where(.fg-toast){position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;pointer-events:none;padding:10px 16px;border-radius:12px;background:var(--s1,#17132a);border:1px solid var(--ln,#2a2540);color:var(--tx,#ece8f5);z-index:60;transition:transform .2s,opacity .2s}
 :where(.fg-toast.on){opacity:1;transform:translate(-50%,0)}
 .fg-dlg [hidden],.fg [hidden]{display:none!important}
+
+:where(.fg-captcha-wrap){display:flex;justify-content:center;align-items:center;min-height:65px;margin:12px 0 4px}

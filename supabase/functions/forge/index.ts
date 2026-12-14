@@ -241,14 +241,16 @@ async function handleSignup(req: Request) {
   try { b = await req.json(); } catch { return fail(req, 400, 'Некорректный запрос'); }
   const email = String((b && b.email) || '').trim().toLowerCase();
   const password = String((b && b.password) || '');
+  const captchaToken = String((b && b.captchaToken) || '').trim();
   if (!/^[^@ ]+@[^@ ]+[.][^@ ]+$/.test(email) || email.length > 120) return fail(req, 400, 'Проверьте адрес почты');
   if (DISPOSABLE.includes(email.split('@')[1])) return fail(req, 400, 'Этот почтовый сервис не принимается. Используйте постоянный адрес.');
   if (password.length < 10 || password.length > 72) return fail(req, 400, 'Пароль должен быть от 10 до 72 символов');
+  if (!captchaToken || captchaToken.length > 2048) return fail(req, 400, 'Пройдите проверку Cloudflare и повторите попытку');
   const redirect = ORIGINS[0] + '/';
   const { data, error } = await authClient.auth.signUp({
     email,
     password,
-    options: { emailRedirectTo: redirect },
+    options: { emailRedirectTo: redirect, captchaToken },
   });
   // Supabase маскирует повторную регистрацию: user.identities приходит пустым.
   // Отдельно обрабатываем стабильный код Auth на случай явной ошибки.
@@ -263,7 +265,15 @@ async function handleSignup(req: Request) {
   }
   // Никакого admin.createUser и email_confirm=true: Auth сам отправляет письмо
   // и не выдаёт сессию до подтверждения, если Confirm Email включён в проекте.
-  return json(req, 200, { ok: true, confirmation_required: !data.session });
+  return json(req, 200, {
+    ok: true,
+    confirmation_required: !data.session,
+    session: data.session ? {
+      access_token: data.session.access_token,
+      refresh_token: data.session.refresh_token,
+      expires_in: data.session.expires_in,
+    } : null,
+  });
 }
 
 Deno.serve(async (req: Request) => {
