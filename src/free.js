@@ -14,7 +14,7 @@ if(!did){did=window.crypto&&crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx
 let access=null,exp=0,usage=null,amode='up';
 
 /* ---- вход и регистрация (Supabase Auth) ---- */
-const authMsg=j=>{const m=String(j.error_description||j.msg||j.message||'');return /invalid login/i.test(m)?'Неверная почта или пароль':(m||'Не удалось войти')};
+const authMsg=j=>{const m=String(j.error_description||j.msg||j.message||'');if(/email not confirmed/i.test(m))return 'Сначала подтвердите адрес почты по ссылке из письма.';return /invalid login/i.test(m)?'Неверная почта или пароль':(m||'Не удалось войти')};
 async function gt(path,body){
   const r=await rawFetch(API+'/auth/v1/'+path,{method:'POST',headers:{'Content-Type':'application/json',apikey:PK},body:JSON.stringify(body)});
   const j=await r.json().catch(()=>({}));
@@ -26,11 +26,11 @@ function setSess(j){
   try{sessionStorage.setItem('forge-rt',j.refresh_token)}catch(e){}
 }
 async function login(email,pw){setSess(await gt('token?grant_type=password',{email:email,password:pw}))}
-async function signup(email,pw){
-  const r=await rawFetch(FN+'/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email,password:pw})});
+async function signup(email,pw,website){
+  const r=await rawFetch(FN+'/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email,password:pw,website:website||''})});
   const j=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error((j.error&&j.error.message)||'Не удалось зарегистрироваться');
-  await login(email,pw);
+  return j;
 }
 function logout(silent){
   access=null;exp=0;usage=null;
@@ -61,6 +61,7 @@ const dlg=el('dialog','fg-dlg',`<form id='fg-form'><h2 id='fg-h'></h2>
 <div class='fg-tabs'><button type='button' data-m='in'>Вход</button><button type='button' data-m='up'>Регистрация</button></div>
 <label for='fg-e'>Почта</label><input id='fg-e' type='email' autocomplete='email' required>
 <label for='fg-p'>Пароль (от 10 символов)</label><input id='fg-p' type='password' autocomplete='current-password' minlength='10' required>
+<div aria-hidden='true' style='position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden'><label for='fg-website'>Не заполняйте это поле</label><input id='fg-website' type='text' autocomplete='off' tabindex='-1'></div>
 <p class='fg-note' id='fg-n'></p><p class='fg-err' id='fg-er' role='alert'></p>
 <div class='acts'><button type='button' class='ghost' id='fg-x'>Закрыть</button><button type='submit' class='primary' id='fg-s'></button></div></form>`);
 dlg.id='fg-auth';document.body.appendChild(dlg);
@@ -74,6 +75,7 @@ function fgMode(m){
   g('fg-s').textContent=m==='up'?'Зарегистрироваться':'Войти';
   g('fg-n').textContent=m==='up'?'Это бесплатно: после регистрации в день доступно больше токенов. Вход действует, пока открыта вкладка.':'';
   g('fg-p').autocomplete=m==='up'?'new-password':'current-password';
+  g('fg-website').value='';
   dlg.querySelectorAll('.fg-tabs button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
   g('fg-er').textContent='';
 }
@@ -91,7 +93,17 @@ g('fg-form').addEventListener('submit',async e=>{
   const em=g('fg-e').value.trim(),pw=g('fg-p').value,btn=g('fg-s'),er=g('fg-er');
   er.textContent='';btn.disabled=true;
   try{
-    if(amode==='up')await signup(em,pw);else await login(em,pw);
+    if(amode==='up'){
+      const result=await signup(em,pw,g('fg-website').value);
+      if(!result.confirmation_required)throw new Error('Не удалось подтвердить, что почта проверена. Попробуйте позже.');
+      g('fg-p').value='';
+      fgMode('in');
+      g('fg-e').value=em;
+      g('fg-n').textContent='Мы отправили письмо для подтверждения адреса. Перейдите по ссылке в письме, затем войдите с этим адресом и паролем.';
+      toast('Проверьте почту для подтверждения регистрации.');
+      return;
+    }
+    await login(em,pw);
     g('fg-p').value='';dlg.close();toast('Готово. Лимит токенов в день увеличен.');await refresh();
   }catch(x){er.textContent=x.message||'Ошибка'}
   finally{btn.disabled=false}

@@ -163,6 +163,8 @@ function axAct(b){
   if(a==='again'){if(working||messages.length<2)return;const u=messages[messages.length-2].content;messages.splice(-2);const cs=document.querySelectorAll('.card');cs[cs.length-1].remove();send(u)}
   else if(a==='mdcopy')copy(last.content,b);
   else if(a==='share'){
+    const approved=window.confirm('Ссылка будет содержать всю переписку, включая отправленный код. Любой, кому вы передадите ссылку, сможет её прочитать. Продолжить?');
+    if(!approved)return;
     const u=location.origin+location.pathname+'#s='+btoa(unescape(encodeURIComponent(JSON.stringify({m:mode,l:$('#lang').value,g:messages}))));
     if(navigator.share)navigator.share({title:'Forge',url:u}).catch(()=>{});else copy(u,b);
   }
