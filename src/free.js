@@ -11,10 +11,10 @@ const g=id=>document.getElementById(id);
 const num=n=>Number(n||0).toLocaleString('ru-RU');
 let did=ls('forge-did');
 if(!did){did=window.crypto&&crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16)});ss('forge-did',did)}
-let access=null,exp=0,usage=null,amode='up';
+let access=null,exp=0,usage=null,amode='up',pendingEmail='';
 
 /* ---- вход и регистрация (Supabase Auth) ---- */
-const authMsg=j=>{const m=String(j.error_description||j.msg||j.message||'');return /invalid login/i.test(m)?'Неверная почта или пароль':(m||'Не удалось войти')};
+const authMsg=j=>{const m=String(j.error_description||j.msg||j.message||'');if(/token.*(expired|invalid)|otp.*(expired|invalid)|invalid.*token/i.test(m))return 'Код неверный или срок его действия истёк. Запросите новый код.';if(/too many requests|rate limit/i.test(m))return 'Слишком много попыток. Немного подождите и повторите.';return /invalid login/i.test(m)?'Неверная почта или пароль':(m||'Не удалось выполнить действие')};
 async function gt(path,body){
   const r=await rawFetch(API+'/auth/v1/'+path,{method:'POST',headers:{'Content-Type':'application/json',apikey:PK},body:JSON.stringify(body)});
   const j=await r.json().catch(()=>({}));
@@ -32,6 +32,8 @@ async function signup(email,pw){
   if(!r.ok)throw new Error((j.error&&j.error.message)||'Не удалось зарегистрироваться');
   return j;
 }
+async function verifySignup(email,code){return gt('verify',{type:'signup',email:email,token:code})}
+async function resendSignup(email){return gt('resend',{type:'signup',email:email})}
 function logout(silent){
   access=null;exp=0;usage=null;
   try{sessionStorage.removeItem('forge-rt')}catch(e){}
@@ -58,9 +60,10 @@ const anchor=g('nk'),main=document.querySelector('main')||document.body;
 if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(pill,anchor.nextSibling);else main.insertBefore(pill,main.firstChild);
 
 const dlg=el('dialog','fg-dlg',`<form id='fg-form'><h2 id='fg-h'></h2>
-<div class='fg-tabs'><button type='button' data-m='in'>Вход</button><button type='button' data-m='up'>Регистрация</button></div>
-<label for='fg-e'>Почта</label><input id='fg-e' type='email' autocomplete='email' required>
-<label for='fg-p'>Пароль (от 10 символов)</label><input id='fg-p' type='password' autocomplete='current-password' minlength='10' required>
+<div class='fg-tabs' id='fg-tabs'><button type='button' data-m='in'>Вход</button><button type='button' data-m='up'>Регистрация</button></div>
+<label id='fg-el' for='fg-e'>Почта</label><input id='fg-e' type='email' autocomplete='email' required>
+<label id='fg-pl' for='fg-p'>Пароль (от 10 символов)</label><input id='fg-p' type='password' autocomplete='current-password' minlength='10' required>
+<div id='fg-otp-box' hidden><label for='fg-otp'>Код подтверждения</label><input id='fg-otp' type='text' inputmode='numeric' autocomplete='one-time-code' maxlength='6' minlength='6' pattern='[0-9]{6}' placeholder='000000' disabled required><div class='acts'><button type='button' class='ghost' id='fg-back'>Назад</button><button type='button' class='ghost' id='fg-resend'>Отправить код повторно</button></div></div>
 <p class='fg-note' id='fg-n'></p><p class='fg-err' id='fg-er' role='alert'></p>
 <div class='acts'><button type='button' class='ghost' id='fg-x'>Закрыть</button><button type='submit' class='primary' id='fg-s'></button></div></form>`);
 dlg.id='fg-auth';document.body.appendChild(dlg);
@@ -69,21 +72,34 @@ const lim=el('dialog','fg-dlg',`<h2 id='fg-lh'></h2><p id='fg-lm'></p>
 lim.id='fg-limit';document.body.appendChild(lim);
 
 function validateAuth(){
-  const email=g('fg-e'),password=g('fg-p'),btn=g('fg-s');
-  if(!email||!password||!btn)return;
-  btn.disabled=!(email.checkValidity()&&password.checkValidity());
+  const email=g('fg-e'),password=g('fg-p'),code=g('fg-otp'),btn=g('fg-s');
+  if(!email||!password||!code||!btn)return;
+  btn.disabled=amode==='verify'
+    ? !/^[0-9]{6}$/.test(code.value.trim())
+    : !(email.checkValidity()&&password.checkValidity());
 }
 function fgMode(m){
   amode=m;
-  g('fg-h').textContent=m==='up'?'Регистрация':'Вход';
-  g('fg-s').textContent=m==='up'?'Зарегистрироваться':'Войти';
-  g('fg-n').textContent=m==='up'?'Это бесплатно: после регистрации в день доступно больше токенов. Вход действует, пока открыта вкладка.':'';
+  const verify=m==='verify';
+  g('fg-h').textContent=verify?'Подтверждение почты':(m==='up'?'Регистрация':'Вход');
+  g('fg-s').textContent=verify?'Подтвердить':(m==='up'?'Зарегистрироваться':'Войти');
+  g('fg-n').textContent=verify
+    ? 'Введите 6-значный код из письма, отправленного на '+pendingEmail+'.'
+    : (m==='up'?'Это бесплатно: после регистрации в день доступно больше токенов. Для входа потребуется подтвердить почту.':'');
+  g('fg-pl').hidden=verify;
+  g('fg-p').hidden=verify;
+  g('fg-p').disabled=verify;
+  g('fg-otp-box').hidden=!verify;
+  g('fg-otp').disabled=!verify;
+  g('fg-tabs').hidden=verify;
+  g('fg-e').readOnly=verify;
+  if(verify)g('fg-e').value=pendingEmail;
   g('fg-p').autocomplete=m==='up'?'new-password':'current-password';
   dlg.querySelectorAll('.fg-tabs button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
   g('fg-er').textContent='';
   validateAuth();
 }
-function openAuth(m){fgMode(m||'up');if(lim.open)lim.close();if(!dlg.open)dlg.showModal();g('fg-e').focus()}
+function openAuth(m){fgMode(m||'up');if(lim.open)lim.close();if(!dlg.open)dlg.showModal();g(amode==='verify'?'fg-otp':'fg-e').focus()}
 function openLimit(e){
   const guest=(e.tier||(usage&&usage.tier))!=='user';
   g('fg-lh').textContent=e.reason==='global'?'Бесплатные запросы на сегодня закончились':'Дневной лимит исчерпан';
@@ -97,6 +113,17 @@ g('fg-form').addEventListener('submit',async e=>{
   const em=g('fg-e').value.trim(),pw=g('fg-p').value,btn=g('fg-s'),er=g('fg-er');
   er.textContent='';btn.disabled=true;
   try{
+    if(amode==='verify'){
+      const result=await verifySignup(em,g('fg-otp').value.trim());
+      if(!result.access_token||!result.refresh_token)throw new Error('Почта подтверждена, но сессию получить не удалось. Войдите в аккаунт.');
+      setSess(result);
+      g('fg-otp').value='';
+      pendingEmail='';
+      dlg.close();
+      toast('Почта подтверждена. Вы вошли в Forge.');
+      await refresh();
+      return;
+    }
     if(amode==='up'){
       const result=await signup(em,pw);
       if(result&&result.confirmation_required===false){
@@ -106,9 +133,11 @@ g('fg-form').addEventListener('submit',async e=>{
         toast('Аккаунт создан. Вы вошли.');
         await refresh();
       }else{
+        pendingEmail=em;
         g('fg-p').value='';
-        dlg.close();
-        toast('Проверьте почту: перейдите по ссылке подтверждения, затем войдите в аккаунт.');
+        fgMode('verify');
+        toast('Код подтверждения отправлен на почту.');
+        g('fg-otp').focus();
       }
       return;
     }
@@ -118,6 +147,25 @@ g('fg-form').addEventListener('submit',async e=>{
   finally{validateAuth()}
 });
 ['fg-e','fg-p'].forEach(id=>g(id).addEventListener('input',validateAuth));
+g('fg-otp').addEventListener('input',()=>{
+  g('fg-otp').value=g('fg-otp').value.replace(/[^0-9]/g,'').slice(0,6);
+  validateAuth();
+});
+g('fg-back').addEventListener('click',()=>{
+  pendingEmail='';
+  g('fg-otp').value='';
+  g('fg-e').readOnly=false;
+  fgMode('up');
+});
+g('fg-resend').addEventListener('click',async()=>{
+  const b=g('fg-resend'),er=g('fg-er');
+  b.disabled=true;er.textContent='';
+  try{
+    await resendSignup(pendingEmail);
+    toast('Новый код отправлен на почту.');
+  }catch(x){er.textContent=x.message||'Не удалось отправить код'}
+  finally{b.disabled=false}
+});
 dlg.querySelectorAll('.fg-tabs button').forEach(b=>b.addEventListener('click',()=>fgMode(b.dataset.m)));
 g('fg-x').addEventListener('click',()=>dlg.close());
 g('fg-lc').addEventListener('click',()=>lim.close());
