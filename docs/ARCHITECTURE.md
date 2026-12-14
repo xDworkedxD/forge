@@ -137,13 +137,9 @@ The following values were read from `public.forge_config` on 2026-12-15. They ar
 | Registered-user IP daily token limit | 30,000 |
 | Global guest daily quota | 105,000 |
 | Global registered-user daily quota | 150,000 |
-| Requests per IP per minute | 12 |
 | Maximum model output | 1,500 tokens |
-| Signup attempts per IP | 3 |
-| Signup attempts per network | 8 |
-| Total signup attempts | 300 |
 
-These values can be changed in Supabase without changing the frontend. The repository file `supabase/config-snapshot.json` is a dated, non-secret snapshot; it should not be treated as the current source of truth.
+These values can be changed in Supabase without changing the frontend. Separate per-IP and signup rate limits are also enforced server-side; their internal thresholds are not listed here. The repository file `supabase/config-snapshot.json` is a dated, non-secret snapshot; it should not be treated as the current source of truth.
 
 ## 7. Authentication and bot protection
 
@@ -186,7 +182,7 @@ It requires the server-side values `MAILINFRA_API_KEY`, `MAILINFRA_FROM_EMAIL`, 
 - CORS uses an explicit origin allowlist. The signup redirect is set to the canonical Vercel production URL.
 - Never put a Supabase service-role/secret key, Groq key, MailInfra key, hook secret, SMTP password or other server credential into `src/`, GitHub or browser code.
 
-At the 2026-12-15 Supabase advisor check, **Leaked Password Protection was disabled**. This was reported as a project Auth configuration warning. It is not a source-code setting and should be reviewed in the Supabase dashboard.
+Authentication password policies and related protections are configured in Supabase Auth, not in this repository. Review the live Supabase Auth settings when auditing the production deployment.
 
 ## 9. Hosting and automation
 
