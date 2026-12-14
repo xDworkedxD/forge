@@ -28,6 +28,10 @@ GitHub Pages is configured by `.github/workflows/pages.yml`, which publishes the
 - Guest, per-IP, global and per-minute limits are stored in `public.forge_config`.
 - Registration uses Supabase Auth `signUp`; the public Auth settings endpoint confirms email signup is enabled, signup is allowed, and auto-confirm is disabled.
 - The signup confirmation redirect is the canonical Vercel production URL. That URL must be allowed in Supabase Auth URL Configuration.
+- Signup confirmation uses a six-digit email OTP in the frontend. The client verifies it through Supabase Auth with `type: "email"`; resend uses `type: "signup"`.
+- For code-based confirmation, the Supabase **Confirm signup** email template must include `{{ .Token }}` (not only `{{ .ConfirmationURL }}`). Set the **Magic link or OTP** template to `{{ .Token }}` too if passwordless email login is enabled.
+- Public email delivery requires custom SMTP. For Gmail SMTP use `smtp.gmail.com`, port `587`, the Gmail address as username and sender, and an App Password as the SMTP password. Store these only in Supabase Auth SMTP settings; never in Vercel variables, the browser, or GitHub.
+- Do not enable the separate MailInfra Send Email Hook when using Supabase SMTP; an enabled Send Email Hook replaces SMTP delivery.
 - Supabase Edge Function CORS allows the Vercel production domains and `https://xdworkedxd.github.io`.
 - Custom SMTP is not represented in this repository. Delivery to ordinary visitors must be verified in Supabase Auth email settings before claiming production-ready mail.
 
