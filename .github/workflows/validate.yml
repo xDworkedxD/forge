@@ -1,0 +1,46 @@
+name: Forge validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Frontend and auth checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Check JavaScript syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in src/*.js; do
+            echo "Checking $file"
+            node --check "$file"
+          done
+
+      - name: Check registration and loader safeguards
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq "authClient.auth.signUp" supabase/functions/forge/index.ts
+          ! grep -Eq 'admin\.createUser\(' supabase/functions/forge/index.ts
+          ! grep -Eq 'email_confirm[[:space:]]*:[[:space:]]*true' supabase/functions/forge/index.ts
+          grep -Fq "function validateAuth" src/free.js
+          grep -Fq "result.confirmation_required===false" src/free.js
+          grep -Fq "['free.js','safe.js','run.js']" src/patch.js
+          ! grep -Eq "src=['\"](free.js|safe.js|run.js)['\"]" src/index.html
