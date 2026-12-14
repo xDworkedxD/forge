@@ -44,3 +44,6 @@ jobs:
           grep -Fq "result.confirmation_required===false" src/free.js
           grep -Fq "['free.js','safe.js','run.js']" src/patch.js
           ! grep -Eq "src=['\"](free.js|safe.js|run.js)['\"]" src/index.html
+          grep -Fq "https://xdworkedxd.github.io" supabase/functions/forge/index.ts
+          grep -Fq "uses: actions/configure-pages@v6" .github/workflows/pages.yml
+          grep -Fq "path: src" .github/workflows/pages.yml
