@@ -1,136 +1,130 @@
-# Forge architecture and technical notes
+# Forge architecture and operational notes
 
-This document describes the implementation tracked in this repository and the hosted configuration checked on **2026-12-15**. Hosted settings, deployment versions, quota values and provider availability can change independently of the source code.
+Last reviewed: **2026-12-15**. This document describes the source code and hosted settings inspected on that date. Quotas, model availability, deployment versions and provider settings can change independently of Git.
 
-## 1. Application overview
+## 1. Overview
 
-Forge is a static browser application built with HTML, CSS and JavaScript. It has no frontend framework, package manager or compile/build step.
+Forge is a static browser application built with HTML, CSS and JavaScript. The frontend has no framework, package manager or build step. Production is hosted by Vercel.
 
-The frontend is served from Vercel in production. A GitHub Pages workflow is included to publish the contents of `src/` under `/forge/`, but GitHub Pages is not currently enabled for this repository.
+### Request flow
 
-### Main request paths
-
-```mermaid
+~~~mermaid
 flowchart TD
     Browser[Browser frontend]
-    Host[Vercel production; Pages optional]
-    Free[Supabase Forge Edge Function]
+    Vercel[Vercel static hosting]
+    Free[Supabase forge Edge Function]
     Auth[Supabase Auth]
     DB[(Supabase PostgreSQL)]
     Vault[Supabase Vault]
     Groq[Groq API]
-    Wandbox[Wandbox]
     Provider[Personal AI provider]
+    Wandbox[Wandbox]
     Turnstile[Cloudflare Turnstile]
 
-    Host -->|Static HTML, CSS, JS| Browser
-    Browser -->|Forge Free requests| Free
-    Free -->|Identity checks| Auth
-    Free -->|Quota and usage RPCs| DB
-    Free -->|Model credential| Vault
+    Vercel -->|HTML, CSS, JS| Browser
+    Browser -->|Forge Free| Free
+    Free -->|Validate session| Auth
+    Free -->|Quotas and rate limits| DB
+    Free -->|Server credentials| Vault
     Free -->|Chat completion| Groq
     Browser -->|Personal-key requests| Provider
     Browser -->|Compile and execute| Wandbox
-    Browser -->|Login and signup challenge| Turnstile
-```
+    Browser -->|Auth CAPTCHA| Turnstile
+    Turnstile -->|Challenge token| Auth
+~~~
 
-## 2. Frontend source map
+## 2. Frontend map
 
-The `src/` directory contains 15 files:
+The <code>src/</code> folder contains 15 files.
 
 | File | Responsibility |
-| --- | --- |
-| `index.html` | HTML entry point, page structure and relative asset references |
-| `app.js` | Main UI, AI modes, provider settings, response rendering and conversation history |
-| `eco.js` / `eco.css` | Token estimates, prompt/context reduction, response limits, local cache and usage display |
-| `free.js` / `free.css` | Forge Free client, Supabase Auth UI, quota display and session handling |
-| `safe.js` | Safe defaults for personal API-key storage and settings UI |
-| `run.js` / `run.css` | Wandbox integration, editable code blocks and standalone sandbox |
-| `patch.js` | Loads additional modules and applies runtime integration changes |
-| `turnstile-loader.js` | Loads the Cloudflare Turnstile API through an external script |
-| `fx.js` | Background and interaction effects |
-| `polish.js` / `polish.css` / `style.css` | Visual styling, responsive layout and UI refinements |
+|---|---|
+| <code>index.html</code> | Entry point, page structure and relative asset references |
+| <code>app.js</code> | Main interface, modes, provider settings, history and response rendering |
+| <code>eco.js</code> / <code>eco.css</code> | Token estimates, context reduction, output limits, local cache and usage display |
+| <code>free.js</code> / <code>free.css</code> | Forge Free client, Supabase Auth UI, Turnstile, session handling and quota display |
+| <code>safe.js</code> | Safe defaults for personal API-key storage and settings UI |
+| <code>run.js</code> / <code>run.css</code> | Wandbox integration, editable code blocks and standalone sandbox |
+| <code>patch.js</code> | Runtime integration and compatibility fixes; loads feature modules |
+| <code>turnstile-loader.js</code> | Loads Cloudflare Turnstile and exposes load/error state |
+| <code>fx.js</code> | Background and interaction effects |
+| <code>polish.js</code> / <code>polish.css</code> / <code>style.css</code> | Visual styling and responsive layout |
 
-The HTML entry point uses relative paths. This supports both the Vercel root path and the GitHub Pages `/forge/` path.
+The HTML entry point uses relative paths. The current deployment is the Vercel root path.
 
-## 3. AI request modes
+## 3. AI modes and languages
 
-The UI exposes nine modes: solve, explain, debug, optimize, tests, hints, code review, translation and documentation/comments.
+The interface exposes nine modes: solve, explain, debug, optimize, tests, hints, code review, translation and comments/documentation.
 
-The language selector supports C++, Python, Java, C, JavaScript, C#, Go and Rust. Response detail can be set to brief, detailed or beginner-friendly.
+Eight languages are supported: C++, Python, Java, C, JavaScript, C#, Go and Rust.
 
-The Forge Free Edge Function constructs its system prompt on the server from allow-listed mode, language and detail values. It does not trust a browser-supplied system prompt.
+The server builds the Forge Free system prompt from allow-listed mode, language and detail values. It discards browser-supplied system messages and does not trust a client-supplied model identifier.
 
-### Forge Free
+## 4. Forge Free request path
 
-1. The browser sends the conversation and selected mode to the Supabase `forge` Edge Function.
-2. The function identifies a registered user or guest/device.
-3. It reads current limits from `public.forge_config`.
-4. It applies rate and quota checks and reserves usage through database RPCs.
-5. It retrieves the Groq API key from Supabase Vault and sends the request to Groq.
-6. It streams the model response back to the browser and attempts to reconcile the reserved usage with reported token usage.
+1. The browser sends messages, mode, language, detail and an optional session token to the Supabase <code>forge</code> Edge Function.
+2. The function validates the origin and message structure, then identifies a signed-in user or guest/device.
+3. It reads limits and model settings from <code>public.forge_config</code>.
+4. It applies the per-minute IP counter and atomically reserves estimated tokens against the user/device, IP and global limits.
+5. It retrieves the Groq key from Supabase Vault and sends the chat request to Groq.
+6. Streaming usage metadata is requested from Groq and reconciled with the reservation when the stream completes. If a stream is interrupted or the upstream omits usage, the conservative reservation remains charged.
 
-The model identifier read from the live configuration on 2026-12-15 was `openai/gpt-oss-120b`. The function calls Groq's OpenAI-compatible chat-completions endpoint.
+The model identifier read from the live configuration on 2026-12-15 was <code>openai/gpt-oss-120b</code>.
 
-### Personal provider mode
+### Reservation safety
 
-The settings include presets for Groq, Google Gemini, OpenRouter and OpenAI, plus a custom OpenAI-compatible endpoint.
+The former implementation capped the reservation at 4,000 tokens and checked only the already-used amount before reserving. That could allow a single request to exceed the configured daily limit. The current implementation:
+- estimates prompt size using the same character-weighted approximation as the frontend, with an additional safety margin;
+- includes the requested output allowance;
+- rejects a reservation when <code>used + reserve</code> would exceed the user/device, IP or global limit;
+- asks Groq to include usage metadata in the streaming response.
 
-In this mode, the browser sends requests directly to the selected provider using the key entered by the visitor. The default **Do not remember key** setting keeps the key in `sessionStorage` until the tab/session ends. If the visitor disables that option, the setting can be stored in `localStorage`.
+The database change is tracked in <code>supabase/migrations/20261214225946_guard_token_reservations_against_quota_overshoot.sql</code>.
 
-These personal keys are not written to the Forge database or this repository.
+## 5. Personal provider mode
 
-## 4. Code execution
+Settings include Groq, Google Gemini, OpenRouter and OpenAI, plus a custom OpenAI-compatible endpoint.
 
-Generated code and code entered in the standalone sandbox are sent to the external Wandbox API. Execution does not happen inside the visitor's browser and does not use a compiler installed on the visitor's device.
+In this mode, the browser sends requests directly to the selected provider. The key is not sent to the Forge backend. The default “do not remember key” setting uses <code>sessionStorage</code>; opting out stores the setting in <code>localStorage</code>.
 
-The frontend supports standard input and displays program output, compiler/runtime errors, exit status and execution time. C++ requests add `-O2` and `-std=c++17` compiler options. Compiler names for the other supported languages are selected from Wandbox's compiler list and cached in the browser.
+## 6. Code execution
 
-Because code is sent to an external execution service, do not submit secrets or private source code unless you are comfortable sharing it with that service.
+Generated code and code entered in the standalone sandbox are sent to the external Wandbox API. Execution does not take place in the browser. The frontend supports standard input, output, compiler/runtime errors, exit status and execution time. C++ execution uses <code>-O2</code> and <code>-std=c++17</code>.
 
-## 5. Browser-side data
+Do not submit passwords, API keys or private source code to the runner unless you are comfortable sending it to that third-party service.
 
-- Up to 25 recent conversations are saved in browser `localStorage`.
-- The response cache is browser-local.
-- Personal provider settings are stored in browser storage; the API key is session-only by default.
-- The access token is held in JavaScript memory.
-- The refresh token is held in `sessionStorage` and is removed on logout.
+## 7. Browser-side data
 
-The repository does not define a server-side conversation-history table.
+- Up to 25 recent conversations are stored in browser <code>localStorage</code>.
+- A small response cache and token-usage display data are stored locally.
+- A device identifier is stored in browser storage for guest quota accounting.
+- Personal provider settings are stored in browser storage; API keys are session-only by default.
+- The access token is held in JavaScript memory; the refresh token is held in <code>sessionStorage</code>.
+- The Share action encodes the current conversation in the URL fragment. Recipients with the link can read that conversation.
 
-## 6. Supabase project
+There is no server-side conversation-history table in the current schema.
 
-The checked Supabase project is named `forge-auth`, is in region `eu-central-1`, and reported status `ACTIVE_HEALTHY` on 2026-12-15.
+## 8. Authentication and abuse protection
 
-### Deployed Edge Functions
+### Supabase Auth
 
-| Function | Status at last check | Version | Purpose |
-| --- | --- | ---: | --- |
-| `forge` | ACTIVE | 6 | Free AI requests, usage reporting, quotas and signup endpoint |
-| `send-email` | ACTIVE | 2 | Signed Supabase Auth email-hook handler with MailInfra integration |
+Registration is sent through the <code>forge/signup</code> Edge Function, which validates email/password inputs, applies signup limits and calls Supabase Auth <code>signUp</code>. The password length enforced by the function is 10–72 characters. Duplicate email detection returns a specific conflict response.
 
-The repository contains source copies for both functions. The active deployment and its runtime configuration are managed by Supabase.
+The browser passes a Cloudflare Turnstile token to both password sign-up and password login. Email OTP verification uses Supabase Auth <code>verify</code> with <code>type: "email"</code>; resend uses <code>type: "signup"</code>.
 
-### Database tables
+Authentication email delivery is handled by the Supabase Auth project-level mail configuration. The repository does not send account emails directly.
 
-The live public schema contains three application tables:
+### Abuse controls
 
-| Table | Purpose |
-| --- | --- |
-| `public.forge_config` | Model and quota configuration |
-| `public.usage_daily` | Daily device/user, IP and rate-limit counters |
-| `public.usage_global` | Global daily usage counters |
+- Forge Free: per-device/user daily token allowance, per-IP daily allowance, global daily allowance and per-IP requests-per-minute limit.
+- Sign-up: separate counters for an IP, an IPv4 /24 or IPv6 /64 network, and a global signup cap.
+- Turnstile: challenge token integrated with Supabase Auth for sign-up and password login.
+- CORS: exact allowlist of the two current Vercel project domains.
 
-RLS is enabled on all three tables. The current schema snapshot records that direct table access is revoked for `PUBLIC`, `anon` and `authenticated`, while access is granted to `service_role`. The `forge_*` security-definer RPC functions are restricted to the server role.
-
-The RPC functions represented in the snapshot are `forge_reserve`, `forge_settle`, `forge_hit`, `forge_cleanup` and `forge_secret`.
-
-### Configured quotas
-
-The following values were read from `public.forge_config` on 2026-12-15. They are live configuration values, not hard-coded product guarantees.
+The current configured token quotas, read from <code>public.forge_config</code> on 2026-12-15:
 
 | Setting | Value |
-| --- | ---: |
+|---|---:|
 | Guest/device daily token limit | 8,000 |
 | Registered-user daily token limit | 12,000 |
 | Guest IP daily token limit | 10,000 |
@@ -139,88 +133,61 @@ The following values were read from `public.forge_config` on 2026-12-15. They ar
 | Global registered-user daily quota | 150,000 |
 | Maximum model output | 1,500 tokens |
 
-These values can be changed in Supabase without changing the frontend. Separate per-IP and signup rate limits are also enforced server-side; their internal thresholds are not listed here. The repository file `supabase/config-snapshot.json` is a dated, non-secret snapshot; it should not be treated as the current source of truth.
+These are operational settings, not permanent public guarantees. Internal anti-abuse thresholds are intentionally not documented.
 
-## 7. Authentication and bot protection
+### Retired email endpoint
 
-### Registration
+The old custom <code>send-email</code> Edge Function is no longer part of registration or email delivery. Its deployed endpoint has been replaced with a minimal HTTP 410 response and must not be configured as a Supabase Auth Send Email Hook. It makes no external email-provider requests.
 
-The browser submits registration data to the `forge` Edge Function. The function validates the email, password and Cloudflare Turnstile token, applies server-side signup rate limits, and calls Supabase Auth `signUp`.
+## 9. Database and secrets
 
-The checked implementation enforces a password length of 10–72 characters and rejects a configured list of disposable email domains. Duplicate registration is handled with a specific conflict response and a user-facing message.
+The live Supabase project is <code>forge-auth</code>, region <code>eu-central-1</code>, status <code>ACTIVE_HEALTHY</code> at the last check.
 
-The function does not use Supabase Admin `createUser` and does not force the email-confirmed flag. Supabase Auth controls whether a confirmation step is required.
+The public schema contains three application tables:
 
-### Email OTP
+| Table | Purpose |
+|---|---|
+| <code>forge_config</code> | Model and quota settings |
+| <code>usage_daily</code> | Device/user, IP and rate-limit counters |
+| <code>usage_global</code> | Global token counter |
 
-When email confirmation is required, the frontend presents a six-digit code field. The code is verified through Supabase Auth using `type: "email"`. Resending uses `type: "signup"`.
+RLS is enabled on all three. Direct table access is revoked for <code>PUBLIC</code>, <code>anon</code> and <code>authenticated</code>; the tables are accessed by the server's service role. The <code>forge_*</code> security-definer RPC functions are restricted to <code>service_role</code>.
 
-For that numeric-code flow, the Supabase Auth **Confirm signup** template must include `{{ .Token }}`. A template that only provides `{{ .ConfirmationURL }}` does not supply the six-digit code expected by the UI.
+The Groq API key and IP-hashing salt are read from Vault via the restricted <code>forge_secret</code> RPC. The IP salt is required; the function now fails closed if it is missing or shorter than 32 characters instead of silently using a fixed fallback.
 
-The frontend also handles the alternate Auth response in which a session is returned without a separate confirmation step.
+No secret values, user records or authentication data are stored in this repository.
 
-### Login and Turnstile
-
-Login uses Supabase Auth's password grant with the Turnstile token. Both login and registration forms use Cloudflare Turnstile.
-
-`turnstile-loader.js` attaches load and error listeners before adding the external Cloudflare API script. The frontend removes stale widgets and guards callbacks when switching between login and registration states.
-
-### MailInfra email hook: configuration caveat
-
-The `send-email` function is deployed and ACTIVE in the checked Supabase project. Its source is designed to receive a signed Supabase Auth Send Email Hook request and send a token link through MailInfra.
-
-It requires the server-side values `MAILINFRA_API_KEY`, `MAILINFRA_FROM_EMAIL`, `SEND_EMAIL_HOOK_SECRET` and `SUPABASE_URL`. If the required values are missing, the function fails closed and returns an error.
-
-**The presence and active deployment of this function do not prove that the Supabase Auth hook is currently connected or that live email delivery succeeds.** Hook attachment, provider credentials and delivery status are external settings and were not established by the repository source alone. Do not describe MailInfra delivery as confirmed until those settings and an end-to-end email test are checked.
-
-## 8. Security boundaries
-
-- The frontend contains only public browser credentials, such as the Supabase publishable key and Cloudflare Turnstile site key.
-- The Supabase service-role key is used only by the server-side Edge Function.
-- The Groq key and IP-hash salt are retrieved from Supabase Vault through the restricted `forge_secret` RPC.
-- Server-side RPC functions are not intended to be called by `anon` or `authenticated`.
-- CORS uses an explicit origin allowlist. The signup redirect is set to the canonical Vercel production URL.
-- Never put a Supabase service-role/secret key, Groq key, MailInfra key, hook secret, SMTP password or other server credential into `src/`, GitHub or browser code.
-
-Authentication password policies and related protections are configured in Supabase Auth, not in this repository. Review the live Supabase Auth settings when auditing the production deployment.
-
-## 9. Hosting and automation
+## 10. Hosting and CI
 
 ### Vercel
 
-The Vercel project `forge-helper` is connected to this GitHub repository. Pushes to `main` trigger production deployment.
-
+- Project: <code>forge-helper</code>
 - Production URL: https://forge-helper-gamma.vercel.app/
-- Production branch: `main`
+- Production branch: <code>main</code>
 
-### GitHub Pages
+The served page returned a restrictive Content Security Policy, HSTS, <code>X-Content-Type-Options</code>, <code>X-Frame-Options</code>, Referrer-Policy and a restrictive Permissions-Policy.
 
-`.github/workflows/pages.yml` is prepared to publish the contents of `src/` as a Pages artifact. It preserves relative asset paths for the expected repository URL:
+The project has no custom Vercel Firewall configuration. Bot and abuse protection currently lives in the Auth Turnstile flow and server-side IP/device/network quotas, not in a custom Vercel WAF ruleset.
 
-https://xdworkedxd.github.io/forge/
+### GitHub Actions
 
-**GitHub Pages is not currently enabled for this repository.** On the latest check, `actions/configure-pages` returned HTTP 404 because no Pages site was configured. The workflow deliberately continues after that step and emits a warning; consequently, a green workflow result can still mean that the artifact upload and deployment steps were skipped.
+<code>.github/workflows/validate.yml</code> runs on pushes, pull requests and manual dispatch. It checks frontend JavaScript syntax and key authentication, CAPTCHA, OTP, streaming-usage, quota-reservation and retired-endpoint safeguards.
 
-To activate GitHub Pages, open the repository's **Settings → Pages**, set **Build and deployment → Source** to **GitHub Actions**, then run `Deploy Forge to GitHub Pages` from the Actions tab or push a subsequent commit to `main`. Until that is done, the expected Pages address is not a confirmed live deployment.
+The unused GitHub Pages workflow was removed because Pages is not part of the production deployment.
 
-### Validation workflow
+## 11. Repository and security review notes
 
-`.github/workflows/validate.yml` runs on pushes to `main`, pull requests targeting `main` and manual dispatch. It uses Node.js 24 to:
+- The repository does not include a <code>LICENSE</code> file. Reuse and redistribution rights have not been declared.
+- The GitHub <code>main</code> branch currently has no branch protection or required status checks. Enable a rule requiring the “Frontend and auth checks” workflow before relying on CI as a merge gate.
+- Supabase Security Advisor reports that leaked-password protection is disabled. This is separate from Turnstile and rate limiting and should be enabled in Supabase Auth settings.
+- The advisor also reports RLS enabled without policies on the three application tables. This is intentional for the current model: public table privileges are revoked and server-side access uses <code>service_role</code> only.
+- Supabase reports no performance or health advisor findings at the last check.
 
-- run `node --check` against the frontend JavaScript files;
-- check key registration safeguards;
-- check CAPTCHA, OTP verification/resend and Turnstile loader safeguards;
-- check the GitHub Pages workflow configuration.
+## 12. Snapshots and limitations
 
-The validation workflow completed successfully for the source revision checked on 2026-12-15.
-
-## 10. Repository snapshots and limits
-
-- `supabase/schema-snapshot.sql` is a reconstructed schema/RPC snapshot based on live database catalogs. It is not an original migration and has not been executed against the source project.
-- `supabase/migration-history.json` records migration metadata observed in the live project. Original migration SQL files are not included.
-- `supabase/config-snapshot.json` is a dated configuration snapshot. At the last live check the `forge` function was version 6, while the snapshot records an older function version. Use the live Supabase project for current deployed state.
-- The repository does not contain user records, Vault values, deployed secrets or the full Vercel/Supabase dashboard configuration.
+- <code>supabase/schema-snapshot.sql</code> is a reconstructed schema/RPC snapshot, not the original migration history.
+- <code>supabase/migration-history.json</code> records migration versions observed in the live project.
+- <code>supabase/config-snapshot.json</code> is a dated, non-secret snapshot. Live Supabase settings remain the source of truth.
+- This repository does not contain deployed secrets, Supabase Auth users, Vault values or the complete dashboard configuration.
 
 ---
-
-Last checked: 2026-12-15.

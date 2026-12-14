@@ -8,7 +8,11 @@
     {
       "version": "20261129190134",
       "name": "forge_v2_limits"
+    },
+    {
+      "version": "20261214225946",
+      "name": "guard_token_reservations_against_quota_overshoot"
     }
   ],
-  "note": "Migration metadata from the read-only migration listing. Original migration files were not provided by that endpoint."
+  "note": "Migration metadata read from the live Supabase project on 2026-12-15. Original migration files were not provided by the migration-listing endpoint."
 }

@@ -8,7 +8,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const sb: any = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
 const publicKey = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_PUBLISHABLE_KEY') || 'sb_publishable_9JzqNWb3-bAfMowzKilGQg_mvrD1o35';
 const authClient: any = createClient(Deno.env.get('SUPABASE_URL')!, publicKey, { auth: { persistSession: false, autoRefreshToken: false } });
-const ORIGINS = ['https://forge-helper-gamma.vercel.app', 'https://forge-helper-x-d15.vercel.app', 'https://xdworkedxd.github.io'];
+const ORIGINS = ['https://forge-helper-gamma.vercel.app', 'https://forge-helper-git-main-x-d15.vercel.app'];
 const dec = new TextDecoder();
 const has = (o: object, k: unknown) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
 
@@ -50,7 +50,16 @@ function cors(req: Request) {
 }
 const originOk = (req: Request) => { const o = req.headers.get('origin'); return !o || ORIGINS.includes(o); };
 function json(req: Request, status: number, body: unknown, extra: Record<string, string> = {}) {
-  return new Response(JSON.stringify(body), { status, headers: { ...cors(req), 'content-type': 'application/json', ...extra } });
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...cors(req),
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...extra,
+    },
+  });
 }
 const fail = (req: Request, status: number, message: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
   json(req, status, { error: { message, ...extra } }, headers);
@@ -76,8 +85,11 @@ async function getKey() {
 let ipSalt: string | null = null;
 async function getSalt() {
   if (ipSalt) return ipSalt;
-  const { data } = await sb.rpc('forge_secret', { p_name: 'ip_salt' });
-  ipSalt = typeof data === 'string' ? data : 'forge';
+  const { data, error } = await sb.rpc('forge_secret', { p_name: 'ip_salt' });
+  if (error || typeof data !== 'string' || data.length < 32) {
+    throw new Error('IP hashing secret is unavailable');
+  }
+  ipSalt = data;
   return ipSalt;
 }
 
@@ -147,11 +159,16 @@ async function handleChat(req: Request) {
   const raw = Array.isArray(body && body.messages) ? body.messages : [];
   const clean: { role: string; content: string }[] = [];
   let chars = 0;
+  let cyrChars = 0;
   for (const m of raw) {
     if (!m || typeof m.content !== 'string') return fail(req, 400, 'Некорректный запрос');
     if (m.role === 'system') continue;
     if (m.role !== 'user' && m.role !== 'assistant') return fail(req, 400, 'Некорректный запрос');
     chars += m.content.length;
+    for (let i = 0; i < m.content.length; i++) {
+      const code = m.content.charCodeAt(i);
+      if (code > 1023 && code < 1280) cyrChars++;
+    }
     clean.push({ role: m.role, content: m.content });
   }
   if (!clean.length || clean.length > 30 || clean[clean.length - 1].role !== 'user') return fail(req, 400, 'Некорректный запрос');
@@ -163,7 +180,8 @@ async function handleChat(req: Request) {
   if (!okRate) return fail(req, 429, 'Слишком часто. Подождите минуту и повторите.');
 
   const maxOut = Math.min(L.maxOut, Math.max(100, Number(body.max_tokens) || 1000));
-  const reserve = Math.min(maxOut + Math.ceil(chars / 3), 4000);
+  const estimatedPromptTokens = Math.ceil(cyrChars * 0.45 + (chars - cyrChars) * 0.27);
+  const reserve = maxOut + Math.ceil(estimatedPromptTokens * 1.35) + 256;
   const { data: r, error: rerr } = await sb.rpc('forge_reserve', { p_subject: w.subject, p_ip: w.ip, p_limit: L.limit, p_ip_limit: L.ipLimit, p_global_limit: L.globalLimit, p_reserve: reserve });
   if (rerr || !r) { console.error('reserve failed', JSON.stringify(rerr)); return fail(req, 503, 'Сервис временно недоступен, попробуйте позже'); }
   const hdr = { 'x-forge-tier': w.tier, 'x-forge-limit': String(L.limit) };
@@ -186,6 +204,7 @@ async function handleChat(req: Request) {
     max_tokens: maxOut,
     temperature: 0.2,
     stream: true,
+    stream_options: { include_usage: true },
   };
   if (L.model.includes('gpt-oss')) payload.reasoning_effort = 'low';
   let up: Response;
@@ -215,13 +234,20 @@ async function handleChat(req: Request) {
       const i = tail.lastIndexOf('total_tokens');
       if (i >= 0) {
         const mm = tail.slice(i + 12, i + 40).match(/[0-9]+/);
-        if (mm) actual = Math.min(Number(mm[0]), reserve * 2);
+        if (mm) actual = Number(mm[0]);
       }
       try { await settle(w, actual - reserve); } catch { console.error('settle failed'); }
     },
   });
   return new Response(up.body.pipeThrough(ts), {
-    headers: { ...cors(req), 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...hdr, 'x-forge-remaining': String(Math.max(0, L.limit - r.used)) },
+    headers: {
+      ...cors(req),
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-store, no-transform',
+      'x-content-type-options': 'nosniff',
+      ...hdr,
+      'x-forge-remaining': String(Math.max(0, L.limit - r.used)),
+    },
   });
 }
 

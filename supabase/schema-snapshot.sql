@@ -1,5 +1,5 @@
 -- Forge Supabase schema snapshot (reconstructed from live PostgreSQL catalogs).
--- Observed on 2026-12-13. This is NOT a copy of the original migration files.
+-- Snapshot refreshed on 2026-12-15. This is NOT a copy of the original migration files.
 -- This file has NOT been executed against the source project.
 -- No data rows, Auth users, Vault secrets, or service credentials are included.
 -- Supabase-provided roles (anon, authenticated, service_role) and the vault schema
@@ -63,35 +63,78 @@ begin
   return n <= p_max;
 end $function$;
 
-CREATE OR REPLACE FUNCTION public.forge_reserve(p_subject text, p_ip text, p_limit integer, p_ip_limit integer, p_global_limit bigint, p_reserve integer)
+CREATE OR REPLACE FUNCTION public.forge_reserve(
+  p_subject text,
+  p_ip text,
+  p_limit integer,
+  p_ip_limit integer,
+  p_global_limit bigint,
+  p_reserve integer
+)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'public'
 AS $function$
-declare
+DECLARE
   d date := (now() at time zone 'utc')::date;
   ipk text := 'ip:' || p_ip;
-  u integer; i integer; g bigint;
-begin
-  insert into usage_daily (subject, day) values (p_subject, d) on conflict do nothing;
-  insert into usage_daily (subject, day) values (ipk, d) on conflict do nothing;
-  insert into usage_global (day) values (d) on conflict do nothing;
-  select tokens into u from usage_daily where subject = p_subject and day = d for update;
-  select tokens into i from usage_daily where subject = ipk and day = d for update;
-  select tokens into g from usage_global where day = d for update;
-  if g >= p_global_limit then
-    return jsonb_build_object('ok', false, 'reason', 'global', 'used', u, 'limit', p_limit);
-  elsif i >= p_ip_limit then
-    return jsonb_build_object('ok', false, 'reason', 'ip', 'used', u, 'limit', p_limit);
-  elsif u >= p_limit then
-    return jsonb_build_object('ok', false, 'reason', 'subject', 'used', u, 'limit', p_limit);
-  end if;
-  update usage_daily set tokens = tokens + p_reserve where subject = p_subject and day = d;
-  update usage_daily set tokens = tokens + p_reserve where subject = ipk and day = d;
-  update usage_global set tokens = tokens + p_reserve where day = d;
-  return jsonb_build_object('ok', true, 'used', u + p_reserve, 'limit', p_limit);
-end $function$;
+  u integer;
+  i integer;
+  g bigint;
+BEGIN
+  INSERT INTO usage_daily (subject, day, tokens)
+  VALUES (p_subject, d, 0)
+  ON CONFLICT DO NOTHING;
+
+  INSERT INTO usage_daily (subject, day, tokens)
+  VALUES (ipk, d, 0)
+  ON CONFLICT DO NOTHING;
+
+  INSERT INTO usage_global (day, tokens)
+  VALUES (d, 0)
+  ON CONFLICT DO NOTHING;
+
+  SELECT tokens INTO u
+  FROM usage_daily
+  WHERE subject = p_subject AND day = d
+  FOR UPDATE;
+
+  SELECT tokens INTO i
+  FROM usage_daily
+  WHERE subject = ipk AND day = d
+  FOR UPDATE;
+
+  SELECT tokens INTO g
+  FROM usage_global
+  WHERE day = d
+  FOR UPDATE;
+
+  IF p_reserve IS NULL OR p_reserve <= 0 THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'invalid_reserve', 'used', u, 'limit', p_limit);
+  ELSIF g + p_reserve > p_global_limit THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'global', 'used', u, 'limit', p_limit);
+  ELSIF i + p_reserve > p_ip_limit THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'ip', 'used', u, 'limit', p_limit);
+  ELSIF u + p_reserve > p_limit THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'subject', 'used', u, 'limit', p_limit);
+  END IF;
+
+  UPDATE usage_daily
+  SET tokens = tokens + p_reserve
+  WHERE subject = p_subject AND day = d;
+
+  UPDATE usage_daily
+  SET tokens = tokens + p_reserve
+  WHERE subject = ipk AND day = d;
+
+  UPDATE usage_global
+  SET tokens = tokens + p_reserve
+  WHERE day = d;
+
+  RETURN jsonb_build_object('ok', true, 'used', u + p_reserve, 'limit', p_limit);
+END
+$function$;
 
 CREATE OR REPLACE FUNCTION public.forge_secret(p_name text)
 RETURNS text

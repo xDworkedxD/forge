@@ -21,7 +21,7 @@ const EX=[
 const LV={brief:'Объясняй коротко и по делу.',full:'Объясняй подробно, с разбором каждого шага.',novice:'Объясняй простыми словами, как новичку, без жаргона.'};
 const CHIPS=['Оптимизируй по скорости и памяти','Объясни подробнее, шаг за шагом','Добавь тесты и граничные случаи','Перепиши на Python'];
 const PRESETS={
- groq:{url:'https://api.groq.com/openai/v1/chat/completions',model:'llama-3.3-70b-versatile'},
+ groq:{url:'https://api.groq.com/openai/v1/chat/completions',model:'openai/gpt-oss-120b'},
  gemini:{url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',model:'gemini-2.5-flash'},
  openrouter:{url:'https://openrouter.ai/api/v1/chat/completions',model:'meta-llama/llama-3.3-70b-instruct:free'},
  openai:{url:'https://api.openai.com/v1/chat/completions',model:'gpt-4o-mini'},

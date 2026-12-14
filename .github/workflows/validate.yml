@@ -44,10 +44,14 @@ jobs:
           grep -Fq "result.confirmation_required===false" src/free.js
           grep -Fq "['free.js','safe.js','run.js']" src/patch.js
           ! grep -Eq "src=['\"](free.js|safe.js|run.js)['\"]" src/index.html
-          grep -Fq "https://xdworkedxd.github.io" supabase/functions/forge/index.ts
-          grep -Fq "uses: actions/configure-pages@v6" .github/workflows/pages.yml
-          grep -Fq "path: src" .github/workflows/pages.yml
           grep -Fq "gt('verify',{type:'email',email:email,token:code})" src/free.js
           grep -Fq "gt('resend',{type:'signup',email:email})" src/free.js
           grep -Fq "inputmode='numeric' autocomplete='one-time-code'" src/free.js
           grep -Fq "Почта подтверждена. Вы вошли в Forge." src/free.js
+          grep -Fq "stream_options: { include_usage: true }" supabase/functions/forge/index.ts
+          grep -Fq "u + p_reserve > p_limit" supabase/schema-snapshot.sql
+          grep -Fq "i + p_reserve > p_ip_limit" supabase/schema-snapshot.sql
+          grep -Fq "g + p_reserve > p_global_limit" supabase/schema-snapshot.sql
+          grep -Fq "status: 410" supabase/functions/send-email/index.ts
+          ! grep -Rqi "mailinfra" README.md README.ru.md docs/ARCHITECTURE.md supabase/functions
+          ! grep -Fq "xdworkedxd.github.io" supabase/functions/forge/index.ts

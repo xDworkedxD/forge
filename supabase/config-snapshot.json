@@ -1,8 +1,12 @@
 {
   "project_ref": "edhinngbbchkiipoypah",
   "function": "forge",
-  "function_version": 4,
+  "function_version": 7,
   "verify_jwt": false,
+  "allowed_origins": [
+    "https://forge-helper-gamma.vercel.app",
+    "https://forge-helper-git-main-x-d15.vercel.app"
+  ],
   "values": {
     "anon_limit": 8000,
     "global_guest_limit": 105000,
@@ -17,5 +21,5 @@
     "signup_net": 8,
     "user_limit": 12000
   },
-  "note": "Non-secret live configuration snapshot read from public.forge_config on 2026-12-14. Supabase function v4 additionally allows CORS from https://xdworkedxd.github.io. Vault secrets and user data are excluded."
+  "note": "Non-secret live configuration snapshot reviewed on 2026-12-15. Server secrets, Auth users and personal data are excluded."
 }
