@@ -62,17 +62,27 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+async function makeIdempotencyKey(actionType: string, tokenHash: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`${actionType}:${tokenHash}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(digest))
+    .map((value) => value.toString(16).padStart(2, "0"))
+    .join("");
+  return `forge-auth-${actionType}-${hex}`;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "method_not_allowed" }, 405);
   }
 
-  const resendApiKey = Deno.env.get("RESEND_API_KEY");
+  const apiKey = Deno.env.get("MAILINFRA_API_KEY");
+  const from = Deno.env.get("MAILINFRA_FROM_EMAIL");
   const hookSecretValue = Deno.env.get("SEND_EMAIL_HOOK_SECRET");
-  const from = Deno.env.get("RESEND_FROM_EMAIL");
 
-  if (!resendApiKey || !hookSecretValue || !from) {
-    return json({ error: "email_provider_not_configured" }, 503);
+  if (!apiKey || !from || !hookSecretValue) {
+    // Fail closed until provider credentials and the signed Auth Hook are configured.
+    return json({ error: "mailinfra_not_configured" }, 503);
   }
 
   let payload: Record<string, unknown>;
@@ -87,7 +97,6 @@ Deno.serve(async (req: Request) => {
 
   const user = payload.user as { email?: string } | undefined;
   const emailData = payload.email_data as {
-    token?: string;
     token_hash?: string;
     token_hash_new?: string;
     redirect_to?: string;
@@ -164,29 +173,60 @@ Deno.serve(async (req: Request) => {
     "Если вы не выполняли это действие, просто проигнорируйте письмо.",
   ].join("\n");
 
+  let idempotencyKey: string;
   try {
-    const sendResponse = await fetch("https://api.resend.com/emails", {
+    idempotencyKey = await makeIdempotencyKey(actionType, tokenHash);
+  } catch {
+    return json({ error: "idempotency_key_failed" }, 500);
+  }
+
+  try {
+    const sendResponse = await fetch("https://app.mailinfra.ru/v1/emails", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${resendApiKey}`,
+        Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
+        "Idempotency-Key": idempotencyKey,
       },
       body: JSON.stringify({
         from,
+        from_name: "Forge",
         to: [recipient],
         subject: action.subject,
         html,
         text: textBody,
+        tags: ["forge-auth", actionType],
+        ttl: 86400,
       }),
     });
 
+    let result: {
+      data?: { id?: string; status?: string; skipped_recipients?: unknown[] };
+      error?: { code?: string };
+    } | null = null;
+
+    try {
+      result = await sendResponse.json();
+    } catch {
+      result = null;
+    }
+
     if (!sendResponse.ok) {
-      console.error("Resend email delivery failed with status", sendResponse.status);
-      return json({ error: "email_delivery_failed" }, 502);
+      console.error("MailInfra rejected auth email with status", sendResponse.status);
+      return json({ error: "mailinfra_send_failed" }, 502);
+    }
+
+    if (
+      result?.data?.status === "SIMULATED" ||
+      !result?.data?.id ||
+      (result.data.skipped_recipients?.length ?? 0) > 0
+    ) {
+      console.error("MailInfra did not queue the auth email");
+      return json({ error: "mailinfra_did_not_queue_email" }, 502);
     }
   } catch {
-    console.error("Resend email delivery request failed");
-    return json({ error: "email_delivery_unavailable" }, 502);
+    console.error("MailInfra email request failed");
+    return json({ error: "mailinfra_unavailable" }, 502);
   }
 
   return json({});
