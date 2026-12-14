@@ -68,6 +68,11 @@ const lim=el('dialog','fg-dlg',`<h2 id='fg-lh'></h2><p id='fg-lm'></p>
 <div class='acts'><button type='button' class='ghost' id='fg-lc'>Закрыть</button><button type='button' class='ghost' id='fg-lk'>Подключить свой ключ</button><button type='button' class='primary' id='fg-lr'>Зарегистрироваться</button></div>`);
 lim.id='fg-limit';document.body.appendChild(lim);
 
+function validateAuth(){
+  const email=g('fg-e'),password=g('fg-p'),btn=g('fg-s');
+  if(!email||!password||!btn)return;
+  btn.disabled=!(email.checkValidity()&&password.checkValidity());
+}
 function fgMode(m){
   amode=m;
   g('fg-h').textContent=m==='up'?'Регистрация':'Вход';
@@ -76,6 +81,7 @@ function fgMode(m){
   g('fg-p').autocomplete=m==='up'?'new-password':'current-password';
   dlg.querySelectorAll('.fg-tabs button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
   g('fg-er').textContent='';
+  validateAuth();
 }
 function openAuth(m){fgMode(m||'up');if(lim.open)lim.close();if(!dlg.open)dlg.showModal();g('fg-e').focus()}
 function openLimit(e){
@@ -92,17 +98,26 @@ g('fg-form').addEventListener('submit',async e=>{
   er.textContent='';btn.disabled=true;
   try{
     if(amode==='up'){
-      await signup(em,pw);
-      g('fg-p').value='';
-      dlg.close();
-      toast('Проверьте почту: перейдите по ссылке подтверждения, затем войдите в аккаунт.');
+      const result=await signup(em,pw);
+      if(result&&result.confirmation_required===false){
+        await login(em,pw);
+        g('fg-p').value='';
+        dlg.close();
+        toast('Аккаунт создан. Вы вошли.');
+        await refresh();
+      }else{
+        g('fg-p').value='';
+        dlg.close();
+        toast('Проверьте почту: перейдите по ссылке подтверждения, затем войдите в аккаунт.');
+      }
       return;
     }
     await login(em,pw);
     g('fg-p').value='';dlg.close();toast('Вы вошли.');await refresh();
   }catch(x){er.textContent=x.message||'Ошибка'}
-  finally{btn.disabled=false}
+  finally{validateAuth()}
 });
+['fg-e','fg-p'].forEach(id=>g(id).addEventListener('input',validateAuth));
 dlg.querySelectorAll('.fg-tabs button').forEach(b=>b.addEventListener('click',()=>fgMode(b.dataset.m)));
 g('fg-x').addEventListener('click',()=>dlg.close());
 g('fg-lc').addEventListener('click',()=>lim.close());
