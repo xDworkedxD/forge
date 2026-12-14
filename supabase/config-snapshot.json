@@ -1,7 +1,7 @@
 {
   "project_ref": "edhinngbbchkiipoypah",
   "function": "forge",
-  "function_version": 7,
+  "function_version": 8,
   "verify_jwt": false,
   "allowed_origins": [
     "https://forge-helper-gamma.vercel.app",
@@ -21,5 +21,5 @@
     "signup_net": 8,
     "user_limit": 12000
   },
-  "note": "Non-secret live configuration snapshot reviewed on 2026-12-15. Server secrets, Auth users and personal data are excluded."
+  "note": "Non-secret live configuration snapshot reviewed on 2026-12-15. The forge Edge Function is version 8 after the audit. Server secrets, Auth users and personal data are excluded."
 }

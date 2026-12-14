@@ -49,6 +49,9 @@ jobs:
           grep -Fq "inputmode='numeric' autocomplete='one-time-code'" src/free.js
           grep -Fq "Почта подтверждена. Вы вошли в Forge." src/free.js
           grep -Fq "stream_options: { include_usage: true }" supabase/functions/forge/index.ts
+          grep -Fq "rl:usage:" supabase/functions/forge/index.ts
+          grep -Fq "maintenance:cleanup:" supabase/functions/forge/index.ts
+          ! grep -Fq "seg === 'ping'" supabase/functions/forge/index.ts
           grep -Fq "u + p_reserve > p_limit" supabase/schema-snapshot.sql
           grep -Fq "i + p_reserve > p_ip_limit" supabase/schema-snapshot.sql
           grep -Fq "g + p_reserve > p_global_limit" supabase/schema-snapshot.sql

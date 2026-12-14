@@ -117,6 +117,8 @@ Authentication email delivery is handled by the Supabase Auth project-level mail
 ### Abuse controls
 
 - Forge Free: per-device/user daily token allowance, per-IP daily allowance, global daily allowance and per-IP requests-per-minute limit.
+- The public usage endpoint accepts GET only and is limited to 60 requests per minute per IP.
+- Old usage rows and rate-limit counters are cleaned on the first usage request of each UTC day. There is no separate public cleanup endpoint.
 - Sign-up: separate counters for an IP, an IPv4 /24 or IPv6 /64 network, and a global signup cap.
 - Turnstile: challenge token integrated with Supabase Auth for sign-up and password login.
 - CORS: exact allowlist of the two current Vercel project domains.

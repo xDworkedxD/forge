@@ -141,10 +141,31 @@ async function settle(w: any, delta: number) {
   await sb.rpc('forge_settle', { p_subject: w.subject, p_ip: w.ip, p_delta: delta });
 }
 
+async function maybeCleanup(day: string) {
+  const { data: shouldRun, error: guardError } = await sb.rpc('forge_hit', {
+    p_subject: 'maintenance:cleanup:' + day,
+    p_max: 1,
+  });
+  if (guardError || !shouldRun) return;
+  const { error } = await sb.rpc('forge_cleanup');
+  if (error) console.error('daily cleanup failed');
+}
+
 async function handleUsage(req: Request) {
+  if (req.method !== 'GET') return fail(req, 405, 'method');
+  if (!originOk(req)) return fail(req, 403, 'Недопустимый источник запроса');
+
   const w = await who(req);
+  const minute = Math.floor(Date.now() / 60000);
+  const { data: allowed, error: rateError } = await sb.rpc('forge_hit', {
+    p_subject: 'rl:usage:' + w.ip + ':' + minute,
+    p_max: 60,
+  });
+  if (rateError || !allowed) return fail(req, 429, 'Слишком часто. Подождите минуту и повторите.');
+
   const L = await limitsFor(w);
   const d = new Date().toISOString().slice(0, 10);
+  await maybeCleanup(d);
   const { data } = await sb.from('usage_daily').select('tokens').eq('subject', w.subject).eq('day', d).maybeSingle();
   const { data: g } = await sb.from('usage_global').select('tokens').eq('day', d).maybeSingle();
   const used = (data && data.tokens) || 0;
@@ -309,7 +330,6 @@ Deno.serve(async (req: Request) => {
     if (seg === 'chat') return await handleChat(req);
     if (seg === 'usage') return await handleUsage(req);
     if (seg === 'signup') return await handleSignup(req);
-    if (seg === 'ping') { await sb.rpc('forge_cleanup'); return json(req, 200, { ok: true }); }
     return fail(req, 404, 'not found');
   } catch {
     console.error('forge error');
