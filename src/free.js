@@ -32,7 +32,7 @@ async function signup(email,pw){
   if(!r.ok)throw new Error((j.error&&j.error.message)||'Не удалось зарегистрироваться');
   return j;
 }
-async function verifySignup(email,code){return gt('verify',{type:'signup',email:email,token:code})}
+async function verifySignup(email,code){return gt('verify',{type:'email',email:email,token:code})}
 async function resendSignup(email){return gt('resend',{type:'signup',email:email})}
 function logout(silent){
   access=null;exp=0;usage=null;
