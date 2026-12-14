@@ -1,7 +1,7 @@
 {
   "project_ref": "edhinngbbchkiipoypah",
   "function": "forge",
-  "function_version": 2,
+  "function_version": 3,
   "verify_jwt": false,
   "values": {
     "anon_limit": 8000,
@@ -17,5 +17,5 @@
     "signup_net": 8,
     "user_limit": 12000
   },
-  "note": "Non-secret configuration snapshot only. Vault secrets, database rows, usage records, auth users and service credentials are intentionally excluded."
+  "note": "Non-secret live configuration snapshot read from public.forge_config on 2026-12-14. Vault secrets, database rows, usage records, auth users and service credentials are intentionally excluded."
 }
