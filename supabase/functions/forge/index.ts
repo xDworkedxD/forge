@@ -250,6 +250,13 @@ async function handleSignup(req: Request) {
     password,
     options: { emailRedirectTo: redirect },
   });
+  // Supabase маскирует повторную регистрацию: user.identities приходит пустым.
+  // Отдельно обрабатываем стабильный код Auth на случай явной ошибки.
+  if (error?.code === 'user_already_exists' || (Array.isArray(data?.user?.identities) && data.user.identities.length === 0)) {
+    return fail(req, 409, 'Эта почта уже зарегистрирована. Переключитесь на вкладку «Вход».', {
+      code: 'email_already_registered',
+    });
+  }
   if (error) {
     console.error('signup failed');
     return fail(req, 400, 'Не удалось зарегистрироваться. Проверьте адрес и повторите попытку.');
