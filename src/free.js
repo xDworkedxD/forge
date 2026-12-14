@@ -13,7 +13,7 @@ const num=n=>Number(n||0).toLocaleString('ru-RU');
 let did=ls('forge-did');
 if(!did){did=window.crypto&&crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16)});ss('forge-did',did)}
 let access=null,exp=0,usage=null,amode='up',pendingEmail='';
-let captchaToken='',captchaWidget=null,captchaScriptPromise=null;
+let captchaToken='',captchaWidget=null,captchaScriptPromise=null,captchaGeneration=0;
 
 /* ---- вход и регистрация (Supabase Auth) ---- */
 const authMsg=j=>{const m=String(j.error_description||j.msg||j.message||'');if(/token.*(expired|invalid)|otp.*(expired|invalid)|invalid.*token/i.test(m))return 'Код неверный или срок его действия истёк. Запросите новый код.';if(/too many requests|rate limit/i.test(m))return 'Слишком много попыток. Немного подождите и повторите.';return /invalid login/i.test(m)?'Неверная почта или пароль':(m||'Не удалось выполнить действие')};
@@ -80,57 +80,84 @@ function loadTurnstile(){
   }
   return captchaScriptPromise;
 }
-function resetCaptcha(){
+function resetCaptcha(removeWidget=false){
   captchaToken='';
-  if(window.turnstile&&captchaWidget!==null){try{window.turnstile.reset(captchaWidget)}catch(e){}}
+  if(removeWidget)captchaGeneration++;
+  if(window.turnstile&&captchaWidget!==null){
+    try{
+      if(removeWidget)window.turnstile.remove(captchaWidget);
+      else window.turnstile.reset(captchaWidget);
+    }catch(e){
+      console.warn('[Forge Turnstile] widget cleanup failed:',e);
+    }
+  }
+  if(removeWidget)captchaWidget=null;
 }
 async function mountCaptcha(){
   if(amode==='verify'||!g('fg-captcha'))return;
+  const generation=++captchaGeneration;
   const host=g('fg-captcha');
   host.textContent='Загружаем защиту Cloudflare…';
   try{
     const ts=await loadTurnstile();
-    if(!dlg.open||amode==='verify')return;
-    host.textContent='';
-    if(captchaWidget===null){
-      captchaWidget=ts.render(host,{
-        sitekey:TURNSTILE_SITEKEY,
-        theme:'dark',
-        callback:t=>{captchaToken=t;g('fg-er').textContent='';validateAuth()},
-        'expired-callback':()=>{captchaToken='';validateAuth()},
-        'error-callback':code=>{
-          captchaToken='';
-          const c=String(code||'unknown');
-          const descriptions={
-            '110100':'неверный Sitekey',
-            '110110':'Sitekey не найден или отключён',
-            '110200':'домен Forge не разрешён для этого виджета',
-            '110600':'время проверки истекло',
-            '110620':'истекло время ожидания взаимодействия',
-            '200100':'проблема времени устройства или кэша',
-            '200500':'не загрузился iframe Cloudflare; возможна блокировка challenges.cloudflare.com',
-            '400020':'Cloudflare отклонил параметры виджета или Sitekey',
-            '400021':'регион Sitekey не совпадает с доменом скрипта',
-            '400070':'виджет Turnstile отключён'
-          };
-          const reason=descriptions[c]||'Cloudflare не смог завершить проверку';
-          console.error('[Forge Turnstile] error code:',c,'reason:',reason);
-          g('fg-er').textContent='Ошибка Cloudflare '+c+': '+reason+'.';
-          validateAuth();
-          return true;
-        },
-        'unsupported-callback':()=>{
-          captchaToken='';
-          g('fg-er').textContent='Этот браузер не поддерживает необходимые функции Cloudflare Turnstile.';
-          validateAuth();
-        }
-      });
-      if(!captchaWidget)throw new Error('Cloudflare не создал виджет Turnstile');
-    }else{
-      ts.reset(captchaWidget);
+    if(generation!==captchaGeneration||!dlg.open||amode==='verify')return;
+    // A previous tab/modal may still own a widget ID. Remove it before
+    // rendering a fresh instance into the current authentication form.
+    if(captchaWidget!==null){
+      ts.remove(captchaWidget);
+      captchaWidget=null;
     }
+    host.textContent='';
+    const widgetId=ts.render(host,{
+      sitekey:TURNSTILE_SITEKEY,
+      theme:'dark',
+      callback:t=>{
+        if(generation!==captchaGeneration||captchaWidget===null)return;
+        captchaToken=t;
+        g('fg-er').textContent='';
+        validateAuth();
+      },
+      'expired-callback':()=>{
+        if(generation!==captchaGeneration)return;
+        captchaToken='';
+        validateAuth();
+      },
+      'error-callback':code=>{
+        if(generation!==captchaGeneration)return true;
+        captchaToken='';
+        const c=String(code||'unknown');
+        const descriptions={
+          '110100':'неверный Sitekey',
+          '110110':'Sitekey не найден или отключён',
+          '110200':'домен Forge не разрешён для этого виджета',
+          '110600':'время проверки истекло',
+          '110620':'истекло время ожидания взаимодействия',
+          '200100':'проблема времени устройства или кэша',
+          '200500':'не загрузился iframe Cloudflare; возможна блокировка challenges.cloudflare.com',
+          '400020':'Cloudflare отклонил параметры виджета или Sitekey',
+          '400021':'регион Sitekey не совпадает с доменом скрипта',
+          '400070':'виджет Turnstile отключён'
+        };
+        const reason=descriptions[c]||'Cloudflare не смог завершить проверку';
+        console.error('[Forge Turnstile] error code:',c,'reason:',reason);
+        g('fg-er').textContent='Ошибка Cloudflare '+c+': '+reason+'.';
+        validateAuth();
+        return true;
+      },
+      'unsupported-callback':()=>{
+        if(generation!==captchaGeneration)return;
+        captchaToken='';
+        g('fg-er').textContent='Этот браузер не поддерживает необходимые функции Cloudflare Turnstile.';
+        validateAuth();
+      }
+    });
+    if(!widgetId)throw new Error('Cloudflare не создал виджет Turnstile');
+    captchaWidget=widgetId;
+    validateAuth();
   }catch(e){
+    if(generation!==captchaGeneration)return;
     captchaToken='';
+    captchaWidget=null;
     const reason=e&&e.message?String(e.message):String(e||'unknown');
     console.error('[Forge Turnstile] initialization failed:',e);
     host.textContent='Не удалось загрузить защиту Cloudflare.';
@@ -189,7 +216,7 @@ function fgMode(m){
   amode=m;
   const verify=m==='verify';
   g('fg-captcha-wrap').hidden=verify;
-  if(changed||verify)resetCaptcha();
+  if(changed||verify)resetCaptcha(true);
   g('fg-h').textContent=verify?'Подтверждение почты':(m==='up'?'Регистрация':'Вход');
   g('fg-s').textContent=verify?'Подтвердить':(m==='up'?'Зарегистрироваться':'Войти');
   g('fg-n').textContent=verify
@@ -220,7 +247,8 @@ function openLimit(e){
 g('fg-form').addEventListener('submit',async e=>{
   e.preventDefault();
   const em=g('fg-e').value.trim(),pw=g('fg-p').value,btn=g('fg-s'),er=g('fg-er');
-  const proof=captchaToken,needsCaptcha=amode!=='verify';
+  const needsCaptcha=amode!=='verify';
+  const proof=needsCaptcha&&captchaWidget!==null?captchaToken:'';
   er.textContent='';btn.disabled=true;
   if(needsCaptcha&&!proof){er.textContent='Пройдите проверку Cloudflare.';validateAuth();return;}
   try{
@@ -281,6 +309,7 @@ g('fg-resend').addEventListener('click',async()=>{
 });
 dlg.querySelectorAll('.fg-tabs button').forEach(b=>b.addEventListener('click',()=>{fgMode(b.dataset.m);mountCaptcha()}));
 g('fg-x').addEventListener('click',()=>dlg.close());
+dlg.addEventListener('close',()=>resetCaptcha(true));
 g('fg-lc').addEventListener('click',()=>lim.close());
 g('fg-lr').addEventListener('click',()=>openAuth('up'));
 g('fg-lk').addEventListener('click',()=>{lim.close();if(typeof openSettings==='function')openSettings()});
