@@ -46,6 +46,9 @@ function loadTurnstile(){
   if(window.__forgeTurnstileState==='error'){
     return Promise.reject(new Error('Браузер не смог загрузить challenges.cloudflare.com'));
   }
+  if(window.__forgeTurnstileState==='loaded-no-api'){
+    return Promise.reject(new Error('api.js загрузился, но Cloudflare не предоставил window.turnstile.render'));
+  }
   if(!captchaScriptPromise){
     const script=document.getElementById('forge-turnstile-api');
     if(!script)return Promise.reject(new Error('В HTML не найден скрипт Cloudflare Turnstile'));
