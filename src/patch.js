@@ -48,4 +48,4 @@ async function exec(cb,b){
 }
 
 /* подключение бесплатного режима (free, safe, run) */
-(function(){['free.css','run.css'].forEach(function(h){var l=document.createElement('link');l.rel='stylesheet';l.href=h;document.head.appendChild(l)});['free.js','safe.js','run.js'].forEach(function(f){var s=document.createElement('script');s.src=f;s.async=false;document.head.appendChild(s)})})();
+(function(){['free.css','run.css'].forEach(function(h){var l=document.createElement('link');l.rel='stylesheet';l.href=h;document.head.appendChild(l)});['free.js','safe.js','run.js'].forEach(function(f){var s=document.createElement('script');s.src=f==='free.js'?f+'?v=turnstile-596bc09':f;s.async=false;document.head.appendChild(s)})})();
