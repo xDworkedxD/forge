@@ -37,19 +37,28 @@ async function signup(email,pw,proof){
 async function verifySignup(email,code){return gt('verify',{type:'email',email:email,token:code})}
 async function resendSignup(email){return gt('resend',{type:'signup',email:email})}
 function loadTurnstile(){
-  if(window.turnstile)return Promise.resolve(window.turnstile);
+  const ready=()=>window.turnstile&&typeof window.turnstile.render==='function';
+  if(ready())return Promise.resolve(window.turnstile);
   if(!captchaScriptPromise){
+    const s=document.getElementById('forge-turnstile-api');
+    if(!s)return Promise.reject(new Error('В HTML не найден статический скрипт Cloudflare Turnstile'));
     captchaScriptPromise=new Promise((resolve,reject)=>{
-      const s=document.createElement('script');
-      s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-      s.async=true;s.defer=true;
-      s.onload=()=>{
-        const api=window.turnstile;
-        if(api&&typeof api.render==='function')resolve(api);
+      let settled=false;
+      const done=()=>{
+        if(settled)return;
+        settled=true;
+        if(ready())resolve(window.turnstile);
         else reject(new Error('Скрипт Cloudflare загрузился, но API window.turnstile.render не найден'));
       };
-      s.onerror=()=>reject(new Error('Не удалось загрузить Turnstile'));
-      document.head.appendChild(s);
+      const failed=()=>{
+        if(settled)return;
+        settled=true;
+        reject(new Error('Браузер не смог загрузить статический скрипт Cloudflare api.js'));
+      };
+      s.addEventListener('load',done,{once:true});
+      s.addEventListener('error',failed,{once:true});
+      if(s.dataset.loadError==='1')failed();
+      else if(ready())done();
     }).catch(e=>{captchaScriptPromise=null;throw e});
   }
   return captchaScriptPromise;
