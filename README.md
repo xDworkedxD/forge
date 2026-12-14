@@ -3,7 +3,6 @@
 **A browser-based AI coding assistant with a built-in code runner and a free mode that does not require your own API key.**
 
 [![Validation](https://github.com/xDworkedxD/forge/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/xDworkedxD/forge/actions/workflows/validate.yml)
-[![GitHub Pages](https://github.com/xDworkedxD/forge/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/xDworkedxD/forge/actions/workflows/pages.yml)
 
 **[Open Forge](https://forge-helper-gamma.vercel.app/)** · [Architecture and technical notes](docs/ARCHITECTURE.md)
 
