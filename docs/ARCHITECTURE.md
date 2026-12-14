@@ -6,14 +6,14 @@ This document describes the implementation tracked in this repository and the ho
 
 Forge is a static browser application built with HTML, CSS and JavaScript. It has no frontend framework, package manager or compile/build step.
 
-The frontend is served from Vercel in production. A GitHub Pages workflow also publishes the contents of `src/` under the repository path `/forge/`.
+The frontend is served from Vercel in production. A GitHub Pages workflow is included to publish the contents of `src/` under `/forge/`, but GitHub Pages is not currently enabled for this repository.
 
 ### Main request paths
 
 ```mermaid
 flowchart TD
     Browser[Browser frontend]
-    Host[Vercel / GitHub Pages]
+    Host[Vercel production; Pages optional]
     Free[Supabase Forge Edge Function]
     Auth[Supabase Auth]
     DB[(Supabase PostgreSQL)]
@@ -195,11 +195,13 @@ The Vercel project `forge-helper` is connected to this GitHub repository. Pushes
 
 ### GitHub Pages
 
-`.github/workflows/pages.yml` publishes the contents of `src/` as the Pages artifact. This preserves relative asset paths under the repository URL:
+`.github/workflows/pages.yml` is prepared to publish the contents of `src/` as a Pages artifact. It preserves relative asset paths for the expected repository URL:
 
 https://xdworkedxd.github.io/forge/
 
-The workflow runs on pushes to `main` and supports manual dispatch. The workflow completed successfully for the source revision checked on 2026-12-15.
+**GitHub Pages is not currently enabled for this repository.** On the latest check, `actions/configure-pages` returned HTTP 404 because no Pages site was configured. The workflow deliberately continues after that step and emits a warning; consequently, a green workflow result can still mean that the artifact upload and deployment steps were skipped.
+
+To activate GitHub Pages, open the repository's **Settings → Pages**, set **Build and deployment → Source** to **GitHub Actions**, then run `Deploy Forge to GitHub Pages` from the Actions tab or push a subsequent commit to `main`. Until that is done, the expected Pages address is not a confirmed live deployment.
 
 ### Validation workflow
 
