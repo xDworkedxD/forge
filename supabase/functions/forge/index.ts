@@ -241,7 +241,7 @@ async function isPwnedPassword(password: string): Promise<boolean> {
   });
   if (!response.ok) throw new Error('password check unavailable');
   const matches = await response.text();
-  return matches.split(/\\r?\\n/).some((line) => {
+  return matches.split(/\r?\n/).some((line) => {
     const [candidate, count] = line.trim().split(':');
     return candidate?.toUpperCase() === suffix && Number(count) > 0;
   });
