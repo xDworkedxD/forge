@@ -37,28 +37,43 @@ async function signup(email,pw,proof){
 async function verifySignup(email,code){return gt('verify',{type:'email',email:email,token:code})}
 async function resendSignup(email){return gt('resend',{type:'signup',email:email})}
 function loadTurnstile(){
-  const ready=()=>window.turnstile&&typeof window.turnstile.render==='function';
-  if(ready())return Promise.resolve(window.turnstile);
+  const apiReady=()=>window.turnstile&&typeof window.turnstile.render==='function';
+  const waitUntilReady=api=>new Promise(resolve=>{
+    if(typeof api.ready==='function')api.ready(()=>resolve(api));
+    else resolve(api);
+  });
+  if(apiReady())return waitUntilReady(window.turnstile);
+  if(window.__forgeTurnstileState==='error'){
+    return Promise.reject(new Error('Браузер не смог загрузить challenges.cloudflare.com'));
+  }
   if(!captchaScriptPromise){
-    const s=document.getElementById('forge-turnstile-api');
-    if(!s)return Promise.reject(new Error('В HTML не найден статический скрипт Cloudflare Turnstile'));
+    const script=document.getElementById('forge-turnstile-api');
+    if(!script)return Promise.reject(new Error('В HTML не найден скрипт Cloudflare Turnstile'));
     captchaScriptPromise=new Promise((resolve,reject)=>{
       let settled=false;
-      const done=()=>{
-        if(settled)return;
-        settled=true;
-        if(ready())resolve(window.turnstile);
-        else reject(new Error('Скрипт Cloudflare загрузился, но API window.turnstile.render не найден'));
+      let timer=null;
+      const cleanup=()=>{
+        window.removeEventListener('forge-turnstile-loaded',onReady);
+        window.removeEventListener('forge-turnstile-load-error',onError);
+        if(timer!==null)clearTimeout(timer);
       };
-      const failed=()=>{
+      const fail=message=>{
         if(settled)return;
-        settled=true;
-        reject(new Error('Браузер не смог загрузить статический скрипт Cloudflare api.js'));
+        settled=true;cleanup();reject(new Error(message));
       };
-      s.addEventListener('load',done,{once:true});
-      s.addEventListener('error',failed,{once:true});
-      if(s.dataset.loadError==='1')failed();
-      else if(ready())done();
+      const onReady=()=>{
+        if(settled)return;
+        const api=window.turnstile;
+        if(!apiReady())return fail('Cloudflare сообщил о загрузке, но API turnstile.render недоступен');
+        settled=true;cleanup();
+        waitUntilReady(api).then(resolve,reject);
+      };
+      const onError=()=>fail('Браузер не смог загрузить challenges.cloudflare.com');
+      window.addEventListener('forge-turnstile-loaded',onReady);
+      window.addEventListener('forge-turnstile-load-error',onError);
+      if(window.__forgeTurnstileState==='ready'||apiReady())onReady();
+      else if(window.__forgeTurnstileState==='error')onError();
+      else timer=setTimeout(()=>fail('Cloudflare не ответил за 15 секунд. Проверьте блокировку запросов к challenges.cloudflare.com.'),15000);
     }).catch(e=>{captchaScriptPromise=null;throw e});
   }
   return captchaScriptPromise;
@@ -69,11 +84,14 @@ function resetCaptcha(){
 }
 async function mountCaptcha(){
   if(amode==='verify'||!g('fg-captcha'))return;
+  const host=g('fg-captcha');
+  host.textContent='Загружаем защиту Cloudflare…';
   try{
     const ts=await loadTurnstile();
     if(!dlg.open||amode==='verify')return;
+    host.textContent='';
     if(captchaWidget===null){
-      captchaWidget=ts.render(g('fg-captcha'),{
+      captchaWidget=ts.render(host,{
         sitekey:TURNSTILE_SITEKEY,
         theme:'dark',
         callback:t=>{captchaToken=t;g('fg-er').textContent='';validateAuth()},
@@ -105,6 +123,7 @@ async function mountCaptcha(){
           validateAuth();
         }
       });
+      if(!captchaWidget)throw new Error('Cloudflare не создал виджет Turnstile');
     }else{
       ts.reset(captchaWidget);
     }
@@ -112,6 +131,7 @@ async function mountCaptcha(){
     captchaToken='';
     const reason=e&&e.message?String(e.message):String(e||'unknown');
     console.error('[Forge Turnstile] initialization failed:',e);
+    host.textContent='Не удалось загрузить защиту Cloudflare.';
     g('fg-er').textContent='Не удалось запустить Cloudflare Turnstile: '+reason+'.';
     validateAuth();
   }
