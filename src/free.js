@@ -38,10 +38,9 @@ async function verifySignup(email,code){return gt('verify',{type:'email',email:e
 async function resendSignup(email){return gt('resend',{type:'signup',email:email})}
 function loadTurnstile(){
   const apiReady=()=>window.turnstile&&typeof window.turnstile.render==='function';
-  const waitUntilReady=api=>new Promise(resolve=>{
-    if(typeof api.ready==='function')api.ready(()=>resolve(api));
-    else resolve(api);
-  });
+  // api.js is loaded with defer and its native load event has already fired here.
+  // Calling turnstile.ready() after async/defer loading throws in Cloudflare's API.
+  const waitUntilReady=api=>Promise.resolve(api);
   if(apiReady())return waitUntilReady(window.turnstile);
   if(window.__forgeTurnstileState==='error'){
     return Promise.reject(new Error('Браузер не смог загрузить challenges.cloudflare.com'));
